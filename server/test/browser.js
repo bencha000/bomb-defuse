@@ -51,6 +51,10 @@ async function pvp(browser) {
   const b = await open(browser, 'http://127.0.0.1:8080/');
   const both = [a, b];
   for (const p of both) await p.click('#online');
+  assert.equal(await a.inputValue('#server-url'), 'ws://47.100.30.243:8080');
+  assert.equal(await b.inputValue('#server-url'), 'ws://127.0.0.1:8080');
+  // 本地文件 / 桌面版默认公网服务器，本机测试时手动填回本机地址
+  await a.fill('#server-url', 'ws://127.0.0.1:8080');
   await a.click('#create');
   await a.getByText(/房间码 \d{4}/).waitFor();
   const code = (await a.textContent('#room-status')).match(/\d{4}/)[0];
@@ -60,6 +64,7 @@ async function pvp(browser) {
   console.log('joined', await a.textContent('#network'), await b.textContent('#network'));
   const third = await open(browser, file);
   await third.click('#online');
+  await third.fill('#server-url', 'ws://127.0.0.1:8080');
   await third.fill('#room-code', code);
   await third.click('#join');
   await third.getByText('房间已满').waitFor();
