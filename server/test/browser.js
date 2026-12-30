@@ -61,7 +61,7 @@ async function pvp(browser) {
   await b.fill('#room-code', code);
   await b.click('#join');
   await wait(() => both.every(p => p.state?.round.phase === 'buy'), 'join');
-  console.log('joined', await a.textContent('#network'), await b.textContent('#network'));
+  console.log('joined', code);
   const third = await open(browser, file);
   await third.click('#online');
   await third.fill('#server-url', 'ws://127.0.0.1:8080');
@@ -74,17 +74,24 @@ async function pvp(browser) {
     await wait(() => both.every(p => p.state.round.phase === 'buy' && p.state.round.number === i), 'buy ' + i);
     await buy(a, i === 1 ? '6' : null);
     await buy(b, i === 1 ? '6' : i === 2 ? '2' : null);
-    await wait(() => both.every(p => p.state.round.phase === 'combat'), 'ready');
+    const deadline = a.state.round.deadline;
+    assert.ok(both.every(p => p.state.round.phase === 'buy' && p.state.round.deadline === deadline));
+    await wait(() => both.every(p => p.state.round.phase === 'combat'), 'auto start', 12000);
+    assert.ok(both.every(p => p.state.round.deadline === deadline + 90000));
     if (i === 1) {
       assert.equal(a.state.match.money, 150);
       assert.equal(b.state.player.armorLeft, 50);
+      await pistolReload(a);
       await move(a, 'w', 'y', 11);
       await move(a, 'd', 'x', 16);
+      await a.getByText(/按住 E 安放/).waitFor();
       await a.keyboard.down('e');
       await wait(() => b.state.round.bomb, 'plant');
       await a.keyboard.up('e');
       assert.equal(a.state.round.bomb.site.name, 'A');
       assert.equal(a.state.match.money, 450);
+      await b.getByText('C4 · A 点', { exact: true }).waitFor();
+      assert.match(await b.textContent('#clock'), /^00:(40|39)$/);
       await move(b, 's', 'y', a.state.player.y);
     } else {
       assert.equal(b.state.player.weaponIndex, 1);
@@ -128,26 +135,87 @@ async function pvp(browser) {
   console.log('PvP, rematch, disconnect OK');
 }
 
+async function pistolReload(page) {
+  await page.mouse.click(570, 420);
+  await page.waitForFunction(() => document.querySelector('#hud-ammo').textContent === '11');
+  await page.keyboard.press('r');
+  const ring = page.locator('#reload-ring');
+  await ring.waitFor();
+  assert.equal(await page.textContent('#reload-label'), '换弹中');
+  const initial = Number(await ring.getAttribute('aria-valuenow'));
+  await delay(900);
+  const middle = Number(await ring.getAttribute('aria-valuenow'));
+  assert.ok(initial < 25 && middle > 30 && middle < 90);
+  await ring.waitFor({ state: 'hidden' });
+  assert.equal(await page.textContent('#hud-ammo'), '12');
+  assert.equal(await page.textContent('#reserve'), ' / 35');
+  console.log('pistol reload', initial, middle, 'done');
+}
+
+async function idleSolo(browser) {
+  const page = await open(browser, file);
+  await page.click('#solo');
+  await page.getByText('准备', { exact: true }).waitFor();
+  assert.equal(await page.textContent('#clock'), '00:07');
+  assert.equal(await page.textContent('#money'), '$800');
+  await page.getByText('战斗', { exact: true }).waitFor({ timeout: 12000 });
+  assert.equal(await page.textContent('#clock'), '01:30');
+  assert.equal(await page.isVisible('#money'), false);
+  assert.equal(await page.locator('#killfeed, #help, #ttk, #hud-speed, #hud-fps, #network').count(), 0);
+  await pistolReload(page);
+  await page.close();
+}
+
 async function solo(browser) {
   const page = await open(browser, file);
   await page.keyboard.press('f');
   await page.keyboard.press('g');
   await page.click('#solo');
   await buy(page, '6');
-  await page.getByText('防守方 · 困难', { exact: true }).waitFor();
+  await page.waitForSelector('#defense.mine');
+  await page.locator('#hint').filter({ hasText: '困难 · B 商店' }).waitFor();
+  assert.equal(await page.textContent('#armor'), '50');
+  assert.equal(await page.textContent('#money'), '$150');
+  await page.keyboard.press('b');
+  await page.waitForSelector('#shop');
+  await page.locator('#buy-clock').filter({ hasText: '00:05' }).waitFor();
+  await page.getByText('战斗', { exact: true }).waitFor({ timeout: 12000 });
+  assert.equal(await page.isVisible('#shop'), false);
   await page.keyboard.down('s');
   await delay(1150);
   await page.keyboard.up('s');
   await page.waitForSelector('#banner', { timeout: 65000 });
   console.log('solo', await page.textContent('#banner-reason'), await page.textContent('#defense'));
-  await page.getByText(/第 2 回合 · 购买/).waitFor();
+  await page.getByText(/第 2 回合 · B 商店/).waitFor();
+  await buy(page, '5');
+  await page.keyboard.press('1');
+  await page.getByText('手枪', { exact: true }).waitFor();
+  await page.keyboard.press('5');
+  await page.getByText('散弹枪', { exact: true }).waitFor();
+  await page.getByText('战斗', { exact: true }).waitFor({ timeout: 12000 });
+  await page.mouse.click(550, 430);
+  await delay(950);
+  await page.mouse.click(550, 430);
+  await page.waitForFunction(() => document.querySelector('#hud-ammo').textContent === '4');
+  await page.keyboard.press('r');
+  for (const ammo of ['4', '5']) {
+    await page.waitForFunction(expected => {
+      const ring = document.querySelector('#reload-ring');
+      return !ring.hidden && Number(ring.getAttribute('aria-valuenow')) > 40 &&
+        document.querySelector('#hud-ammo').textContent === expected;
+    }, ammo);
+  }
+  await page.locator('#reload-ring').waitFor({ state: 'hidden' });
+  assert.equal(await page.textContent('#hud-ammo'), '6');
+  assert.equal(await page.textContent('#reserve'), ' / 16');
+  console.log('shotgun reload OK');
   await page.close();
 }
 
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
-    await Promise.all([pvp(browser), solo(browser)]);
+    await Promise.all([pvp(browser), solo(browser), idleSolo(browser)]);
     assert.deepEqual(errors, []);
     console.log('No page errors');
   } finally {

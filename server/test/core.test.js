@@ -6,9 +6,11 @@ const { createGame, SITES, spreadDegFor, pistolIndex } = require('../../prototyp
 const cfg = require('../../prototype/config');
 const full = require('../../bomb_defuse_config.json');
 
-const duel = () => createGame({ pvp: true });
-function start(game, now = 0) {
-  game.players.forEach((_, i) => game.command(i, { type: 'ready' }, now));
+// 测试以战斗开始为 0，负时间用于准备阶段购买。
+const buyMs = cfg.round.buyTimeSec * 1000;
+const duel = () => createGame({ pvp: true, now: -buyMs });
+function start(game) {
+  game.step(0, 0);
   assert.equal(game.round.phase, 'combat');
 }
 function input(game, i, now, keys = [], props = {}) {
@@ -25,22 +27,34 @@ test('运行配置与完整配置的对应字段一致', () => {
   }
 });
 
+test('单机和联机均固定准备 7 秒，忽略旧版提前准备指令，到时自动开战', () => {
+  assert.equal(buyMs, 7000);
+  for (const pvp of [false, true]) {
+    const g = createGame({ pvp, now: 123 });
+    const end = 123 + buyMs;
+    g.players.forEach((_, i) => g.command(i, { type: 'ready' }, 124));
+    g.step(end - 1, 0);
+    assert.equal(g.round.phase, 'buy');
+    assert.equal(g.round.deadline, end);
+    g.step(end, 0);
+    assert.equal(g.round.phase, 'combat');
+    assert.equal(g.round.deadline, end + cfg.round.combatTimeSec * 1000);
+  }
+});
+
 test('服务端拒绝越权输入、非法购买、未持有的武器和超时购买', () => {
-  const g = duel();
+  const g = createGame({ pvp: true });
   const [a, b] = g.players;
   for (const index of [3, 77, -1, '5', {}, null]) g.command(0, { type: 'buy', index }, 1);
   g.command(0, { type: 'side' }, 2);
-  g.command(0, { type: 'buy', index: 5 }, 15000);
+  g.command(0, { type: 'buy', index: 5 }, buyMs);
   assert.equal(a.side, 'attack');
   assert.equal(a.money, 800);
-  g.command(0, { type: 'ready' }, 3);
-  assert.equal(g.round.phase, 'buy');
-  g.step(15000, 0);
-  assert.equal(g.round.deadline, 105000);
-  g.command(0, { type: 'buy', index: 5 }, 15001);
-  g.command(0, { type: 'switch', index: 3 }, 15002);
-  for (let i = 0; i < 50; i++) input(g, 0, 15003, ['KeyD'], { x: 42, hp: 999, money: 999, index: 1 });
-  g.step(15033, 1 / 30);
+  g.step(buyMs, 0);
+  g.command(0, { type: 'buy', index: 5 }, buyMs + 1);
+  g.command(0, { type: 'switch', index: 3 }, buyMs + 2);
+  for (let i = 0; i < 50; i++) input(g, 0, buyMs + 3, ['KeyD'], { x: 42, hp: 999, money: 999, index: 1 });
+  g.step(buyMs + 33, 1 / 30);
   assert.equal(a.weaponIndex, pistolIndex);
   assert.equal(a.money, 800);
   assert.equal(a.hp, 100);
@@ -79,7 +93,7 @@ test('双方独立扣甲、击杀奖励、阵亡丢枪和存活补弹', () => {
   const [a, b] = g.players;
   for (const p of [a, b]) p.money = 5000;
   for (const i of [0, 1]) {
-    for (const index of [5, 5, 3]) g.command(i, { type: 'buy', index }, 0);
+    for (const index of [5, 5, 3]) g.command(i, { type: 'buy', index }, -1);
     assert.equal(g.players[i].money, 1450);
   }
   start(g);
@@ -107,11 +121,16 @@ test('散弹枪逐发装填，切枪中断，手枪换弹和射击冷却', () =>
   const g = duel();
   const a = g.players[0];
   a.money = 2000;
-  g.command(0, { type: 'buy', index: 4 }, 0);
+  g.command(0, { type: 'buy', index: 4 }, -1);
+  g.command(0, { type: 'switch', index: pistolIndex }, -1);
+  assert.equal(g.view(0).player.weaponIndex, pistolIndex);
+  g.command(0, { type: 'switch', index: 4 }, -1);
+  assert.equal(g.view(0).player.weaponIndex, 4);
   start(g);
   input(g, 0, 1, [], { clicked: true });
   g.step(1, 0);
   g.command(0, { type: 'reload' }, 2);
+  assert.equal(g.view(0).player.reloadEnd, 502);
   g.step(502, 0);
   assert.equal(a.ammoState[4].ammo, 6);
   assert.equal(a.ammoState[4].reserve, 17);
@@ -124,7 +143,9 @@ test('散弹枪逐发装填，切枪中断，手枪换弹和射击冷却', () =>
     g.step(now, 0);
   }
   g.command(0, { type: 'reload' }, 1005);
+  assert.equal(g.view(0).player.reloadEnd, 3005);
   g.step(3005, 0);
+  assert.equal(g.view(0).player.reloading, false);
   assert.equal(a.ammoState[4].ammo, 5);
   assert.equal(a.ammoState[0].ammo, 12);
   assert.equal(a.ammoState[0].reserve, 35);
@@ -134,7 +155,7 @@ test('B 点读条松开中断，拆除恰好到期判爆炸，败方存活也保
   const g = duel();
   const [a, b] = g.players;
   b.money = 3000;
-  g.command(1, { type: 'buy', index: 3 }, 0);
+  g.command(1, { type: 'buy', index: 3 }, -1);
   start(g);
   for (const p of [a, b]) place(p, SITES[1]);
   input(g, 0, 1, ['KeyE']);
@@ -190,10 +211,10 @@ test('超时连败补偿、4–4 加时装备与终局', () => {
 });
 
 test('单机选边、难度、AI 持包和巡逻', () => {
-  const g = createGame();
+  const g = createGame({ now: -buyMs });
   assert.equal(g.view(0).targets.length, 2);
-  g.command(0, { type: 'side' }, 0);
-  g.command(0, { type: 'difficulty', value: 'hard' }, 0);
+  g.command(0, { type: 'side' }, -1);
+  g.command(0, { type: 'difficulty', value: 'hard' }, -1);
   assert.equal(g.match.difficulty, 'hard');
   assert.equal(g.round.carrier, g.view(0).targets[0]);
   start(g);

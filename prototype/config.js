@@ -6,7 +6,7 @@ const GAME_CONFIG = {
     overtime: { rounds: 1, startMoney: 10000, side: "random", loadout: "long-gun" }
   },
   round: {
-    buyTimeSec: 15, combatTimeSec: 90, c4TimerSec: 40,
+    buyTimeSec: 7, combatTimeSec: 90, c4TimerSec: 40,
     plantTimeSec: 3, defuseTimeSec: 7, endTimeSec: 5
   },
   map: {

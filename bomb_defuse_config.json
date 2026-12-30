@@ -19,7 +19,7 @@
     }
   },
   "round": {
-    "buyTimeSec": 15,
+    "buyTimeSec": 7,
     "combatTimeSec": 90,
     "c4TimerSec": 40,
     "plantTimeSec": 3,

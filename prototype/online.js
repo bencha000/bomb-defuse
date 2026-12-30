@@ -1,4 +1,4 @@
-// 房间连接与延迟测量。离开后忽略旧连接上迟到的消息。
+// 房间连接与心跳检测。离开后忽略旧连接上迟到的消息。
 window.createLobby = function createLobby(onState, onMenu) {
   'use strict';
   const PUBLIC_SERVER = 'ws://47.100.30.243:8080';
@@ -9,8 +9,7 @@ window.createLobby = function createLobby(onState, onMenu) {
   const status = byId('room-status');
   const address = byId('server-url');
   const code = byId('room-code');
-  const network = byId('network');
-  let socket, timer, label, lastResponse, attemptedUrl = '', manualAddress = false;
+  let socket, timer, lastResponse, attemptedUrl = '', manualAddress = false;
 
   // 从 http(s) 页面打开时默认连当前页面同源服务器（本地页面即本机），
   // 本地文件 / 桌面版打开时默认连公网服务器。
@@ -47,8 +46,6 @@ window.createLobby = function createLobby(onState, onMenu) {
     const old = socket;
     socket = null;
     old?.close();
-    network.hidden = true;
-    document.body.classList.remove('online');
     lobby.hidden = true;
     onMenu();
   }
@@ -97,16 +94,10 @@ window.createLobby = function createLobby(onState, onMenu) {
       const msg = JSON.parse(e.data);
       if (msg.type === 'joined') {
         rememberServerUrl(attemptedUrl);
-        label = '房间 ' + msg.code + ' · ' + (msg.index ? '玩家 B（你） vs 玩家 A' : '玩家 A（你） vs 玩家 B');
         status.textContent = '房间码 ' + msg.code + '\n已连接 · 等待对手加入…';
-        network.textContent = label + ' · 已连接';
         send({ type: 'ping', time: performance.now() });
-      } else if (msg.type === 'pong') {
-        network.textContent = label + ' · 在线 ' + Math.round(performance.now() - msg.time) + ' ms';
       } else if (msg.type === 'state') {
         lobby.hidden = true;
-        network.hidden = false;
-        document.body.classList.add('online');
         document.body.classList.remove('menu-open');
         onState(msg.state, msg.now);
       } else if (msg.type === 'waiting') {

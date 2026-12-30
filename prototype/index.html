@@ -34,60 +34,46 @@
     pointer-events: none;
     user-select: none;
   }
-  #hud { top: 14px; left: 14px; min-width: 230px; }
-  #hud .row {
-    display: flex;
-    justify-content: space-between;
-    gap: 18px;
-    font-size: 12px;
-    line-height: 20px;
+  #hud, #objective { left: 50%; transform: translateX(-50%); text-align: center; }
+  #hud {
+    top: 12px; padding: 9px 0; display: grid; grid-template-columns: 1fr 1.3fr 1fr;
+    align-items: center; width: min(580px, 97vw); font-variant-numeric: tabular-nums;
+    background: rgba(12, 15, 23, 0.9); box-shadow: 0 4px 16px #0004;
   }
-  #hud .k { color: var(--muted); }
-  #hud .v { color: var(--text); }
-  #hud .big {
-    font-size: 15px;
-    color: var(--brand);
-    letter-spacing: 0.5px;
-    margin-bottom: 6px;
+  #hud small { display: block; font: 600 12px/17px "Microsoft YaHei", sans-serif; color: #bec6d5; }
+  #vitals, #scores { display: flex; align-items: center; justify-content: space-evenly; }
+  #vitals b, #hud-ammo, #scores strong { font-size: 23px; line-height: 26px; }
+  #hp { color: var(--brand); }
+  #armor, #defense { color: #78c7ff; }
+  #attack, #money, #balance, #buy-clock, #hud #reload-label { color: #ffc65c; }
+  #scores { border-inline: 1px solid #ffffff26; }
+  #scores .mine small { color: inherit; }
+  #scores .mine small::after { content: ' · 我'; }
+  #scores > div { min-width: 52px; }
+  #clock { display: block; font-size: 28px; line-height: 28px; }
+  #hud .urgent, #hud .urgent small, #hud-ammo.empty { color: #ff8066; }
+  #reserve { color: #bac2d2; font-size: 17px; }
+  #reload-ring {
+    position: fixed; width: 40px; height: 40px; transform: translate(-50%, -50%);
+    pointer-events: none; border-radius: 50%;
+    background: conic-gradient(#ffcf64 var(--progress), #080a10cc 0);
+    mask: radial-gradient(transparent 54%, black 56%, black 68%, transparent 71%);
   }
-  #hud .sep { height: 1px; background: var(--line); margin: 8px 0; }
-  #help {
-    bottom: 14px;
-    left: 14px;
-    font-size: 12px;
-    line-height: 20px;
-    color: var(--muted);
-  }
-  #help b { color: var(--text); font-weight: 500; }
-  #ttk {
-    top: 14px;
-    right: 14px;
-    font-size: 12px;
-    line-height: 20px;
-    color: var(--muted);
-    text-align: right;
-  }
-  #ttk b { color: var(--brand); font-size: 13px; white-space: pre-line; }
-  #match, #objective { left: 50%; transform: translateX(-50%); text-align: center; }
-  #match { top: 14px; min-width: 308px; }
-  #scores { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-  #scores strong { font-size: 20px; }
-  #attack { color: #ffc65c; }
-  #defense { color: #78c7ff; }
-  #clock { font-size: 26px; font-variant-numeric: tabular-nums; }
-  #phase { color: var(--muted); font-size: 13px; margin-top: 4px; }
-  #objective { bottom: 18px; font-size: 14px; line-height: 1.7; min-width: 300px; }
+  #objective { bottom: 18px; width: max-content; max-width: 95vw; padding: 8px 16px; font-size: 14px; line-height: 1.6; }
+  #money { margin-right: 12px; font-size: 16px; }
   #hint { color: var(--brand); }
-  #progress { display: block; accent-color: var(--brand); width: 100%; height: 8px; }
-  #progress[hidden] { display: none; }
-  #hud #money, #balance { color: var(--warn); }
+  #progress { accent-color: var(--brand); width: 100%; height: 8px; }
+  #progress:not([hidden]) { display: block; margin-top: 4px; }
   #shop {
     inset: 0; margin: auto; width: min(500px, 94vw); height: fit-content;
     max-height: 95vh; overflow: auto; pointer-events: auto;
     padding: 22px; background: #171a23; box-shadow: 0 0 0 100vmax #05070c99;
   }
   #shop header, #shop button { display: flex; align-items: center; justify-content: space-between; }
-  #shop header { font-size: 20px; padding-bottom: 10px; }
+  #shop header {
+    position: sticky; top: -22px; background: #171a23;
+    font-size: 19px; padding-block: 8px; z-index: 1;
+  }
   #shop button {
     width: 100%; padding: 10px 14px; margin: 5px 0; cursor: pointer;
     color: var(--text); background: #222735; border: 1px solid var(--line);
@@ -97,59 +83,7 @@
   #shop button:disabled { color: var(--muted); cursor: default; }
   #shop button.equipped { color: var(--brand); }
   #shop p { font-size: 12px; color: #b2b8c9; margin: 12px 0 6px; }
-  #shop #ready { justify-content: center; background: var(--brand); color: #082c1c; font-weight: bold; }
-  #killfeed {
-    position: fixed; top: 130px; right: 14px;
-    display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
-    pointer-events: none; user-select: none; font-size: 12px;
-  }
-  #killfeed[hidden] { display: none; }
-  .kf {
-    display: flex; align-items: center; gap: 7px; white-space: nowrap;
-    padding: 5px 10px; border-radius: 6px;
-    background: rgba(18, 20, 28, 0.9); border: 1px solid var(--line);
-    border-left: 3px solid var(--brand);
-    animation: kf-life 4.6s ease-out forwards;
-  }
-  .kf.death { border-left-color: #e8463a; }
-  .kf.system { border-left-color: var(--warn); color: #ffd68a; }
-  .kf .kf-k { color: var(--brand); font-weight: 600; }
-  .kf.death .kf-k { color: #ff8066; }
-  .kf .kf-w { color: var(--muted); }
-  .kf .kf-v { color: var(--text); }
-  .kf.death .kf-v { color: #ff8066; font-weight: 600; }
-  .kf .kf-tag { font-size: 11px; padding: 1px 5px; border-radius: 4px; }
-  .kf .kf-tag.head { color: #ffc65c; background: rgba(239, 170, 23, 0.16); }
-  .kf .kf-tag.reward { color: var(--brand); background: rgba(50, 240, 140, 0.12); }
-  @keyframes kf-life {
-    0% { opacity: 0; transform: translateX(14px); }
-    6% { opacity: 1; transform: none; }
-    85% { opacity: 1; transform: none; }
-    100% { opacity: 0; transform: translateY(-4px); }
-  }
-  #c4-alert {
-    position: fixed; top: 104px; left: 50%; transform: translateX(-50%);
-    display: flex; align-items: center; gap: 8px;
-    padding: 7px 16px; border-radius: 8px;
-    background: rgba(239, 170, 23, 0.16); border: 1px solid rgba(239, 170, 23, 0.8);
-    color: #ffcf6b; font-size: 13px; font-weight: 600; letter-spacing: 0.5px;
-    pointer-events: none; user-select: none; white-space: nowrap;
-    animation: c4-pulse 1s ease-in-out infinite;
-  }
-  #c4-alert[hidden] { display: none; }
-  #c4-alert i {
-    width: 8px; height: 8px; border-radius: 50%; background: #ff8a4d;
-    box-shadow: 0 0 10px #ff8a4d;
-  }
-  #c4-alert.urgent {
-    background: rgba(232, 70, 58, 0.24); border-color: #ff6b5a; color: #ff9b8d;
-    animation-duration: 0.45s;
-  }
-  #c4-alert.urgent i { background: #ff5a4a; box-shadow: 0 0 12px #ff5a4a; }
-  @keyframes c4-pulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(239, 170, 23, 0); }
-    50% { box-shadow: 0 0 18px 2px rgba(239, 170, 23, 0.35); }
-  }
+  #shop #close-shop { justify-content: center; background: var(--brand); color: #082c1c; font-weight: bold; }
   #banner {
     position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%);
     min-width: 320px; padding: 18px 34px; border-radius: 14px;
@@ -192,11 +126,7 @@
     background: #0f1118; color: var(--text); border: 1px solid #434958; border-radius: 6px; font: inherit;
   }
   #room-status { color: #ffc65c; margin: 16px 0; white-space: pre-line; line-height: 1.8; }
-  #network { font-size: 12px; color: #78c7ff; margin-top: 5px; }
-  #network { white-space: nowrap; }
   #return-menu { margin-left: 12px; }
-  body.online #solo-help, body:not(.online) #online-help { display: none; }
-  body.online #c4-alert { top: 124px; }
   button:disabled { opacity: 0.65; }
 
   .overlay .card {
@@ -241,62 +171,45 @@
   }
   #restart-btn:hover, #restart-btn:focus-visible { filter: brightness(1.1); }
   .overlay .tip { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
-  body.menu-open .panel, body.menu-open #killfeed, body.menu-open #c4-alert, body.menu-open #banner {
+  body.menu-open .panel, body.menu-open #reload-ring, body.menu-open #banner {
     display: none !important;
   }
   @media (max-width: 1080px) {
-    #hud { min-width: 190px; }
-    #help { font-size: 11px; padding: 8px; }
-    #ttk { max-width: 220px; }
     .menu-keys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 620px) {
+    #hud { grid-template-columns: 1fr 1.5fr 1fr; }
+    #vitals b, #hud-ammo, #scores strong, #clock { font-size: 18px; }
+    #scores > div { min-width: 0; }
+    #hud small, #reserve { font-size: 11px; }
+    #scores .mine small::after { content: '·我'; }
+    #objective { bottom: 138px; font-size: 12px; }
   }
 </style>
 </head>
 <body class="menu-open">
 <canvas id="game"></canvas>
 
-<div id="match" class="panel">
-  <div id="scores"><strong id="attack"></strong><b id="clock"></b><strong id="defense"></strong></div>
-  <div id="phase"></div><div id="network" hidden></div>
+<div id="hud" class="panel">
+  <div id="vitals">
+    <div><small>生命</small><b id="hp"></b></div>
+    <div><small>护甲</small><b id="armor"></b></div>
+  </div>
+  <div id="scores">
+    <div id="attack"><small>进攻</small><strong></strong></div>
+    <div id="timer"><small id="phase"></small><b id="clock"></b></div>
+    <div id="defense"><small>防守</small><strong></strong></div>
+  </div>
+  <div>
+    <small><span id="hud-weapon"></span> <span id="reload-label"></span></small>
+    <b id="hud-ammo"></b><b id="reserve"></b>
+  </div>
 </div>
+<div id="reload-ring" hidden role="progressbar" aria-label="换弹进度"></div>
 <div id="objective" class="panel">
-  <div id="bomb"></div>
-  <div id="hint"></div>
+  <b id="money"></b><span id="hint"></span>
   <progress id="progress" hidden></progress>
 </div>
-
-<div id="hud" class="panel">
-  <div class="big" id="hud-weapon"></div>
-  <div class="row"><span class="k" id="side"></span><b id="money"></b></div>
-  <div class="row"><span class="k">生命</span><b id="hp"></b><span id="enemies"></span></div>
-  <div class="row"><span class="k">护甲</span><span id="armor"></span></div>
-  <div class="sep"></div>
-  <div class="row"><span class="k">状态</span><span class="v" id="hud-state">IDLE</span></div>
-  <div class="row"><span class="k">速度</span><span class="v" id="hud-speed">0.00 m/s</span></div>
-  <div class="row"><span class="k">精度挡位</span><span class="v" id="hud-level">10</span></div>
-  <div class="row"><span class="k">散布</span><span class="v" id="hud-spread">±0.10°</span></div>
-  <div class="sep"></div>
-  <div class="row"><span class="k">弹药</span><span class="v" id="hud-ammo">12 / 36</span></div>
-  <div class="row"><span class="k">攻击速度</span><span class="v" id="hud-rpm">300 RPM</span></div>
-  <div class="sep"></div>
-  <div class="row"><span class="k">FPS</span><span class="v" id="hud-fps">60</span></div>
-  <div class="row"><span class="k">音效</span><span class="v" id="hud-audio">70%</span></div>
-</div>
-
-<div id="ttk" class="panel">
-  本局武器统计<br><b id="ttk-value">--</b>
-</div>
-
-<div id="help" class="panel">
-  <b>WASD</b> 移动 · <b>Shift</b> 静步 · <b>C</b> 蹲行<br>
-  <b>左键</b> 开火 / 出拳 · <b>R</b> 换弹 · <b>1-5</b> 切枪 · <b>0</b> 空手<br>
-  <b>B</b> 商店 / 开战 · 按住 <b>E</b> 安放 / 拆除<br>
-  <b>M</b> 静音 · <b>[ ]</b> 音量<span id="solo-help"> · <b>F</b> 选边 · <b>G</b> 难度</span><span id="online-help"> · <b>Esc</b> 离开房间</span>
-</div>
-
-<div id="killfeed" hidden aria-live="polite"></div>
-
-<div id="c4-alert" hidden><i></i><span id="c4-alert-text"></span></div>
 
 <div id="banner" hidden>
   <div id="banner-title"></div>
@@ -305,13 +218,13 @@
 </div>
 
 <section id="shop" class="panel" hidden aria-label="装备商店">
-  <header><strong>装备商店 · <span id="buy-clock"></span></strong><b id="balance"></b></header>
+  <header><strong>自动开战倒计时　<span id="buy-clock"></span></strong><b id="balance"></b></header>
   <p>武器　可携带手枪和一把主武器，替换不退款</p>
   <div id="guns"></div>
   <p>护甲　耐久不足可按原价补满或升级</p>
   <div id="vests"></div>
   <p id="purchase-info"></p>
-  <button type="button" id="ready">B　关闭商店并开战</button>
+  <button type="button" id="close-shop">B　关闭商店</button>
 </section>
 
 <section id="menu" class="overlay" aria-label="开始菜单">
@@ -331,7 +244,7 @@
       <span><kbd>R</kbd> 换弹</span>
       <span><kbd>1-5</kbd> 切枪　<kbd>0</kbd> 空手</span>
       <span><kbd>E</kbd> 按住安放 / 拆除 C4</span>
-      <span><kbd>B</kbd> 购买阶段商店 / 开战</span>
+      <span><kbd>B</kbd> 准备时开关商店</span>
       <span><kbd>M</kbd> 静音</span>
       <span><kbd>[</kbd><kbd>]</kbd> 调节音量</span>
     </div>

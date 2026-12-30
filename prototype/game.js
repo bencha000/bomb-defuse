@@ -32,7 +32,7 @@
   resize();
 
   const { createGame, WORLD, WALLS, SITES, MAX_HP, items, pistolIndex, clamp,
-    deg2rad, distance, clearSegment, actionSite, shotLevel, spreadDegFor, itemStatus } = window.BombCore;
+    deg2rad, distance, clearSegment, actionSite, spreadDegFor, itemStatus } = window.BombCore;
   const { ai, melee, round: times } = CFG;
   const difficulties = Object.keys(ai.difficulty);
   const difficulty = () => ai.difficulty[match.difficulty];
@@ -77,9 +77,9 @@
     else lobby.send({ type: 'rematch' });
   }
 
-  function ready() {
-    el.shop.hidden = true;
-    command({ type: 'ready' });
+  function toggleShop() {
+    el.shop.hidden = !el.shop.hidden;
+    if (!el.shop.hidden) updateShop();
   }
 
   function buyItem(index) {
@@ -136,20 +136,19 @@
         if (e.code === 'KeyG') command({ type: 'difficulty',
           value: difficulties[(difficulties.indexOf(match.difficulty) + 1) % difficulties.length] });
       }
-      if (e.code === 'KeyB') {
-        if (el.shop.hidden) {
-          el.shop.hidden = false;
-          updateShop();
-        } else ready();
+      if (e.code === 'KeyB') toggleShop();
+      if (!el.shop.hidden) {
+        if (/^Digit[1-7]$/.test(e.code)) buyItem(Number(e.code.slice(5)) - 1);
+        return;
       }
-      if (/^Digit[1-7]$/.test(e.code) && !el.shop.hidden) buyItem(Number(e.code.slice(5)) - 1);
-      return;
+    }
+    if (/^Digit[0-5]$/.test(e.code) && (round.phase === 'buy' || round.phase === 'combat')) {
+      return command({ type: 'switch', index: Number(e.code.slice(5)) - 1 });
     }
     if (round.phase !== 'combat' || player.dead) return;
     keys.add(e.code);
     if (['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight'].includes(e.code)) e.preventDefault();
     if (e.code === 'KeyR') command({ type: 'reload' });
-    if (/^Digit[0-5]$/.test(e.code)) command({ type: 'switch', index: Number(e.code.slice(5)) - 1 });
   });
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code);
@@ -201,14 +200,10 @@
       lastHitFeedbackAt = -Infinity;
       el.shop.hidden = true;
       el.banner.hidden = true;
-      el.c4Alert.hidden = true;
       el.resultScreen.hidden = true;
-      el.killfeed.replaceChildren();
-      el.killfeed.hidden = true;
       el.restartBtn.disabled = false;
       el.restartBtn.textContent = local ? '重新开始' : '再来一局';
       document.getElementById('result-tip').textContent = local ? '或按 Enter / 空格 重新开始' : '双方确认后开始新一局';
-      document.getElementById('ready').textContent = local ? 'B　关闭商店并开战' : 'B　准备完毕 · 双方准备后开战';
     }
     if (previous?.phase !== round.phase || player.dead) clearInput();
     if (round.phase !== 'buy') el.shop.hidden = true;
@@ -246,16 +241,15 @@
       c4BeepTimer = 0.35;
       defuseTickTimer = 0;
       SFX.play('planted', { byPlayer });
-      return addFeedSystem(`C4 已安放于 ${event.site} 点${byPlayer ? '' : ' · 敌方安放'}`);
+      return;
     }
-    const { x, y, head, damage, incoming, kill, enemy, weapon, ttk, reward } = event;
+    const { x, y, head, damage, incoming, kill } = event;
     const label = (head ? '爆头 ' : '') + (incoming ? '−' : '') + Math.round(damage);
     floats.push({ x, y, text: label, life: 0.7, max: 0.7, incoming });
     if (incoming) {
       hurtDirs.push({ angle: event.angle, life: 1, max: 1 });
       hurtFlash = Math.min(1, hurtFlash + (kill ? 0.9 : 0.55));
       SFX.play('hurt');
-      if (kill) addFeed('death', enemy, weapon, '你', head);
       return;
     }
     const now = performance.now();
@@ -263,10 +257,6 @@
     if (kill) SFX.play('kill');
     else if (now - lastHitFeedbackAt > 35) SFX.play('hit', { head });
     lastHitFeedbackAt = now;
-    if (kill) {
-      addFeed('kill', '你', weapon, enemy, head, `+$${reward}`);
-      floats.push({ x: event.tx, y: event.ty - 0.8, text: `TTK ${ttk}ms · +$${reward}`, life: 1.2, max: 1.2, big: true });
-    }
   }
 
   function setupShop() {
@@ -282,7 +272,7 @@
       document.getElementById(item.armorValue ? 'vests' : 'guns').append(button);
       buttons.push(button);
     });
-    document.getElementById('ready').addEventListener('click', ready);
+    document.getElementById('close-shop').addEventListener('click', toggleShop);
   }
 
   function updateShop() {
@@ -296,7 +286,7 @@
       button.lastElementChild.textContent = i === pistolIndex ? '免费配发' :
         `${status || (refill ? '补满' : '')} $${item.price}`;
     });
-    el.purchaseInfo.textContent = local ? `${sideName()} · ${difficulty().name}${round.number === 1 ? ' · F 阵营 / G 难度' : ''} · 存活保留枪械和剩余护甲` : `${sideName()} · 双方准备或倒计时结束后开战`;
+    el.purchaseInfo.textContent = local ? `${sideName()} · ${difficulty().name}${round.number === 1 ? ' · F 阵营 / G 难度' : ''} · 存活保留枪械和剩余护甲` : `${sideName()} · 倒计时结束自动开战`;
   }
 
   function sideName() {
@@ -531,8 +521,8 @@
       const p = worldToScreen(f.x, f.y - k * 0.9);
       const alpha = 1 - k;
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = f.incoming ? '#ff8066' : f.big ? '#32f08c' : '#ffffff';
-      ctx.font = f.big ? '600 13px "Cascadia Mono", monospace' : '600 12px "Cascadia Mono", monospace';
+      ctx.fillStyle = f.incoming ? '#ff8066' : '#ffffff';
+      ctx.font = '600 12px "Cascadia Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(f.text, p.x, p.y);
@@ -764,27 +754,18 @@
     defense: document.getElementById('defense'),
     clock: document.getElementById('clock'),
     phase: document.getElementById('phase'),
-    side: document.getElementById('side'),
+    timer: document.getElementById('timer'),
+    objective: document.getElementById('objective'),
     money: document.getElementById('money'),
     armor: document.getElementById('armor'),
     hp: document.getElementById('hp'),
-    enemies: document.getElementById('enemies'),
-    bomb: document.getElementById('bomb'),
     hint: document.getElementById('hint'),
     progress: document.getElementById('progress'),
     weapon: document.getElementById('hud-weapon'),
-    state: document.getElementById('hud-state'),
-    speed: document.getElementById('hud-speed'),
-    level: document.getElementById('hud-level'),
-    spread: document.getElementById('hud-spread'),
     ammo: document.getElementById('hud-ammo'),
-    rpm: document.getElementById('hud-rpm'),
-    fps: document.getElementById('hud-fps'),
-    ttk: document.getElementById('ttk-value'),
-    audio: document.getElementById('hud-audio'),
-    killfeed: document.getElementById('killfeed'),
-    c4Alert: document.getElementById('c4-alert'),
-    c4AlertText: document.getElementById('c4-alert-text'),
+    reserve: document.getElementById('reserve'),
+    reloadLabel: document.getElementById('reload-label'),
+    reloadRing: document.getElementById('reload-ring'),
     banner: document.getElementById('banner'),
     bannerTitle: document.getElementById('banner-title'),
     bannerReason: document.getElementById('banner-reason'),
@@ -805,56 +786,9 @@
   };
 
   // ---------------------------------------------------------------- feedback ui
-  function appendFeed(row) {
-    el.killfeed.append(row);
-    el.killfeed.hidden = false;
-    setTimeout(() => {
-      row.remove();
-      if (!el.killfeed.children.length) el.killfeed.hidden = true;
-    }, 4700);
-  }
-
-  function addFeed(kind, killer, weaponName, victim, headshot, extra = '') {
-    const row = document.createElement('div');
-    row.className = `kf ${kind}`;
-    const k = document.createElement('span');
-    k.className = 'kf-k';
-    k.textContent = killer;
-    const w = document.createElement('span');
-    w.className = 'kf-w';
-    w.textContent = `[${weaponName}]`;
-    const v = document.createElement('span');
-    v.className = 'kf-v';
-    v.textContent = victim;
-    row.append(k, w, v);
-    if (headshot) {
-      const tag = document.createElement('span');
-      tag.className = 'kf-tag head';
-      tag.textContent = '爆头';
-      row.append(tag);
-    }
-    if (extra) {
-      const tag = document.createElement('span');
-      tag.className = 'kf-tag reward';
-      tag.textContent = extra;
-      row.append(tag);
-    }
-    appendFeed(row);
-  }
-
-  function addFeedSystem(text) {
-    const row = document.createElement('div');
-    row.className = 'kf system';
-    const span = document.createElement('span');
-    span.textContent = text;
-    row.append(span);
-    appendFeed(row);
-  }
-
   function refreshAudioUi() {
     const state = SFX.getState();
     const label = state.muted ? '静音' : `${Math.round(state.volume * 100)}%`;
-    if (el.audio) el.audio.textContent = label;
     if (el.menuAudio) el.menuAudio.textContent = label;
   }
 
@@ -925,7 +859,9 @@
     const seconds = Math.max(0, Math.ceil((round.deadline - now) / 1000));
     const clock = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
     const finished = round.phase === 'finished';
-    const phases = { buy: '购买', combat: round.bomb ? 'C4 已安放' : '战斗', result: '回合结算', finished: '比赛结束' };
+    const buying = round.phase === 'buy';
+    const planted = round.phase === 'combat' && round.bomb;
+    const phases = { buy: '准备', combat: planted ? `C4 · ${round.bomb.site.name} 点` : '战斗', result: '回合结算', finished: '比赛结束' };
     // 回合结果横幅
     if (round.phase === 'result' && round.resultInfo) {
       const info = round.resultInfo;
@@ -938,110 +874,76 @@
     } else {
       el.banner.hidden = true;
     }
-    // C4 已安放醒目提示
-    if (round.phase === 'combat' && round.bomb) {
-      const remain = Math.max(0, round.deadline - now);
-      el.c4Alert.hidden = false;
-      el.c4Alert.classList.toggle('urgent', remain <= 10000);
-      el.c4AlertText.textContent = `C4 已安放 · ${round.bomb.site.name} 点 · ${(remain / 1000).toFixed(1)} 秒`;
-    } else {
-      el.c4Alert.hidden = true;
+    for (const side of ['attack', 'defense']) {
+      el[side].classList.toggle('mine', match.side === side);
+      el[side].querySelector('strong').textContent = match[side];
     }
-    el.attack.textContent = `进攻 ${match.attack}`;
-    el.defense.textContent = `${match.defense} 防守`;
     el.clock.textContent = finished ? '终场' : clock;
-    el.buyClock.textContent = clock;
-    el.phase.textContent = `${CFG.match.format} · ${round.overtime ? '加时' : '第 ' + round.number + ' 回合'} · ${phases[round.phase]}`;
-    el.side.textContent = `${sideName()} · ${local ? difficulty().name : "1v1"}`;
-    el.hp.textContent = Math.ceil(player.hp);
-    el.hp.style.color = player.hp > 35 ? '#32f08c' : '#ff8066';
-    el.enemies.textContent = `敌人 ${targets.filter(t => !t.dead).length}/${targets.length}`;
-    el.money.textContent = `$${match.money}`;
-    el.armor.textContent = player.armor ? `${player.armor.name} ${Math.ceil(player.armorLeft)}` : '无';
+    el.phase.textContent = phases[round.phase];
+    el.timer.classList.toggle('urgent', seconds <= (buying ? 3 : 10) && (buying || round.phase === 'combat'));
+    el.hp.textContent = Math.max(0, Math.ceil(player.hp));
+    el.hp.classList.toggle('urgent', player.hp <= 35);
+    el.armor.textContent = Math.ceil(player.armorLeft);
+    el.money.hidden = !buying;
+    el.objective.hidden = finished || round.phase === 'result' || !el.shop.hidden;
     el.progress.hidden = !round.action;
     if (finished || round.phase === 'result') {
       if (finished) showResultScreen();
-      el.bomb.textContent = round.result;
-      el.hint.textContent = finished ? '点击「重新开始」或按 Enter' : round.matchOver ? '比赛结束' : '即将进入下一回合';
       return;
     }
-    if (round.phase === 'buy') {
-      if (!local) {
-        el.bomb.textContent = `${sideName()} · ${weapon()?.name || '空手'} · 对方${round.enemyReady ? '已准备' : '购买中'}`;
-        el.hint.textContent = player.ready ? '已准备 · 等待对方或倒计时结束' : 'B 打开商店 · 再按 B 准备';
-        return;
-      }
-      el.bomb.textContent = `${sideName()} · ${weapon()?.name || '空手'}${round.number === 1 ? ' · F 阵营 / G 难度' : ''}`;
-      el.hint.textContent = round.number === 1 && !player.armor
-        ? '手枪已配发 · B 打开商店 · 6 买半甲 · B 开战' : '按 B 购买装备 · 再按 B 开战';
+    if (buying) {
+      el.buyClock.textContent = clock;
+      el.money.textContent = `$${match.money}`;
+      const setup = local && round.number === 1 ? ` · ${difficulty().name}` : '';
+      el.hint.textContent = `${round.overtime ? '加时' : '第 ' + round.number + ' 回合'}${setup} · B 商店 · 自动开战`;
       return;
     }
     const site = actionSite(player, round);
     const attack = match.side === 'attack';
     const verb = attack ? '安放' : '拆除';
-    if (round.bomb) {
-      el.bomb.textContent = `${round.bomb.site.name} 点 · C4 已安放 · ${clock}`;
-      el.hint.textContent = attack ? '守住包点或全歼敌人' : `前往 C4　${direction(round.bomb)}`;
-    } else if (attack) {
-      el.bomb.textContent = '携带 C4 · 前往任一包点或全歼敌人';
-      el.hint.textContent = SITES.map(s => `${s.name} ${direction(s)}`).join('　');
-    } else {
-      el.bomb.textContent = round.dropped ? 'C4 已掉落 · 阻止敌人拾取' : '守住 A、B 点或全歼敌人';
-      el.hint.textContent = round.dropped ? `C4 ${direction(round.dropped)}` : SITES.map(s => `${s.name} ${direction(s)}`).join('　');
-    }
-    if (player.dead) el.hint.textContent = '你已阵亡 · 等待拆除或爆炸';
-    if (round.botAction) {
-      const job = round.botAction;
-      const verb = round.bomb ? '拆除' : '安放';
-      el.bomb.textContent = `敌人正在 ${job.site.name} 点${verb} C4 · ${((job.end - now) / 1000).toFixed(1)} 秒`;
-      if (!player.dead) el.hint.textContent = `阻止敌人　${direction(job.bot)}`;
-    }
-    if (site) el.hint.textContent = `按住 E ${verb} C4 · ${attack ? times.plantTimeSec : times.defuseTimeSec} 秒`;
     if (round.action) {
       const a = round.action;
       el.progress.value = (now - a.start) / (a.end - a.start);
-      el.hint.textContent = `${verb}中 · 还需 ${((a.end - now) / 1000).toFixed(1)} 秒`;
+      el.hint.textContent = `${verb}中 · ${(Math.max(0, a.end - now) / 1000).toFixed(1)} 秒`;
+    } else if (round.botAction) {
+      const job = round.botAction;
+      const left = (Math.max(0, job.end - now) / 1000).toFixed(1);
+      el.hint.textContent = `敌方正在 ${job.site.name} 点${round.bomb ? '拆除' : '安放'} C4 · ${left} 秒`;
+    } else if (player.dead) {
+      el.hint.textContent = '你已阵亡 · 等待拆除或爆炸';
+    } else if (site) {
+      el.hint.textContent = `按住 E ${verb} C4 · ${attack ? times.plantTimeSec : times.defuseTimeSec} 秒`;
+    } else if (planted) {
+      el.hint.textContent = `${attack ? '守住' : '拆除'} C4　${direction(round.bomb)}`;
+    } else if (round.dropped) {
+      el.hint.textContent = `C4 已掉落　${direction(round.dropped)}`;
+    } else {
+      el.hint.textContent = `${attack ? '携带 C4' : '防守'}　${SITES.map(s => s.name + ' ' + direction(s)).join('　')}`;
     }
   }
 
-  function updateHud(fps, now) {
-    updateMatchHud(now);
+  function updateWeaponHud(now) {
     const w = weapon();
     const st = player.ammo;
-    const stats = player.stats.at(player.weaponIndex);
-    const state = getState();
-    el.state.textContent = state.toUpperCase();
-    el.speed.textContent = `${player.speed.toFixed(2)} m/s`;
-    el.fps.textContent = String(Math.round(fps));
-    const fired = stats.shots * (w?.pellets || 1);
-    const accuracy = fired ? (stats.hits / fired * 100).toFixed(0) + '%' : '—';
-    el.ttk.textContent =
-      `击杀 ${stats.kills} · 伤害 ${Math.round(stats.damage)} · 命中 ${accuracy}` +
-      (stats.lastTTK !== null ? `\nTTK ${stats.lastTTK}ms` : '\nTTK --');
-    if (!w) {
-      el.weapon.textContent = `${melee.name} · 左键出拳 · ${melee.rangeM} m`;
-      el.level.textContent = el.ammo.textContent = '—';
-      el.spread.textContent = `±${melee.halfAngleDeg}°`;
-      el.rpm.textContent = now < player.nextPunchAt ? `冷却 ${((player.nextPunchAt - now) / 1000).toFixed(2)} s` : '可出拳';
-      return;
-    }
-    const level = w.class === 'shotgun' ? '固定锥' : String(shotLevel(state, player));
-    const spread = spreadDegFor(state, player).toFixed(2);
+    el.weapon.textContent = w?.name || melee.name;
+    el.ammo.textContent = w ? st.ammo : now < player.nextPunchAt ? '冷却' : '就绪';
+    el.ammo.classList.toggle('empty', st?.ammo === 0);
+    el.reserve.textContent = w ? ` / ${st.reserve}` : '';
+    el.reloadLabel.textContent = player.reloading ? '换弹中' : '';
+    el.reloadRing.hidden = !player.reloading || !w || !Number.isFinite(player.reloadEnd);
+    if (el.reloadRing.hidden) return;
 
-    el.weapon.textContent = `${w.name}  ·  ${player.weaponIndex + 1}/${CFG.weapons.length}`;
-    el.level.textContent = player.reloading ? '换弹中' : level;
-    el.spread.textContent = `±${spread}°`;
-    el.ammo.textContent = player.reloading
-      ? (w.reloadPerShellSec && player.reloadShell >= 0
-          ? `装填 ${player.reloadShell}/${w.mag}`
-          : 'RELOAD')
-      : `${st.ammo} / ${st.reserve}`;
-    el.rpm.textContent = `${w.rpm} RPM`;
+    // now 和 reloadEnd 使用同一时钟。散弹枪每装入一发，快照给出下一发的截止时间。
+    const duration = (w.reloadPerShellSec ?? w.reloadSec) * 1000;
+    const progress = clamp(1 - (player.reloadEnd - now) / duration, 0, 1);
+    el.reloadRing.style.left = mouse.x + 'px';
+    el.reloadRing.style.top = mouse.y + 'px';
+    el.reloadRing.style.setProperty('--progress', progress * 360 + 'deg');
+    el.reloadRing.setAttribute('aria-valuenow', Math.round(progress * 100));
   }
 
   // ---------------------------------------------------------------- loop
   let last = performance.now();
-  let fps = 60;
 
   function updateFeedback(now, dt) {
     if (hurtFlash > 0) hurtFlash = Math.max(0, hurtFlash - dt * 2.4);
@@ -1118,7 +1020,6 @@
   function frame(now) {
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
-    fps += (1 / Math.max(dt, 1e-4) - fps) * 0.08;
     if (round.phase === 'combat' && !player.dead && (local || now >= nextInput)) {
       sendInput();
       nextInput = now + 1000 / CFG.netcode.clientInputHz;
@@ -1151,7 +1052,8 @@
     if (round.phase !== 'menu') drawMinimap(now);
     if (el.shop.hidden && !player.dead && round.phase !== 'menu') drawCrosshair();
 
-    updateHud(fps, now);
+    updateMatchHud(now);
+    updateWeaponHud(now);
     requestAnimationFrame(frame);
   }
 

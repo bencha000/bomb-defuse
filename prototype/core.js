@@ -408,7 +408,7 @@
           p.weaponIndex = p.owned.find(i => i !== pistolIndex) ?? pistolIndex;
         }
         Object.assign(p, spawn, { hp: MAX_HP, dead: false, lastHitAt: -1e9, revealUntil: 0,
-          ready: false, ammoState: CFG.weapons.map(freshAmmo), result: '', resultInfo: null });
+          ammoState: CFG.weapons.map(freshAmmo), result: '', resultInfo: null });
         if (p.side === 'defense') Object.assign(p, defenseSpawn);
         if (overtime) {
           p.money = CFG.match.overtime.startMoney;
@@ -523,11 +523,12 @@
       const p = players[index];
       if (!p || !msg || now >= round.deadline || p.dead) return;
       const i = msg.index;
+      if ((round.phase === 'buy' || round.phase === 'combat') && msg.type === 'switch' && !p.action) {
+        if ((i === -1 || p.owned.includes(i)) && i !== p.weaponIndex) switchWeapon(p, i);
+        return;
+      }
       if (round.phase === 'buy') {
-        if (msg.type === 'ready') {
-          p.ready = true;
-          if (players.every(q => q.ready)) startCombat(now);
-        } else if (msg.type === 'buy' && Number.isInteger(i) && items[i] && !itemStatus(p, i)) {
+        if (msg.type === 'buy' && Number.isInteger(i) && items[i] && !itemStatus(p, i)) {
           const item = items[i];
           p.money -= item.price;
           if (item.armorValue) {
@@ -553,7 +554,6 @@
         p.input.clicked ||= !p.action && msg.clicked === true;
       } else if (!p.action) {
         if (msg.type === 'reload' && gunFor(p)) startReload(now, p);
-        if (msg.type === 'switch' && (i === -1 || p.owned.includes(i)) && i !== p.weaponIndex) switchWeapon(p, i);
       }
     }
 
@@ -848,10 +848,10 @@
       const p = players[index];
       const other = pvp && enemies(p)[0];
       const { x, y, aim, r, dead, hp, armor, armorLeft, muzzleFlash, lastHitAt, speed,
-        reloading, reloadShell, nextPunchAt, shotIndex, weaponIndex, owned, stats, ready } = p;
+        reloading, reloadEnd, reloadShell, nextPunchAt, shotIndex, weaponIndex, owned, stats } = p;
       const state = {
         player: { x, y, aim, r, dead, hp, armor, armorLeft, muzzleFlash, lastHitAt, speed,
-          reloading, reloadShell, nextPunchAt, shotIndex, weaponIndex, owned, ready,
+          reloading, reloadEnd, reloadShell, nextPunchAt, shotIndex, weaponIndex, owned, side: p.side,
           state: getState(p.input.keys), ammo: ammoFor(p), stats },
         match: { ...match, side: p.side, money: p.money },
         round: { ...round, action: p.action, result: p.result, resultInfo: p.resultInfo },
@@ -861,7 +861,6 @@
         const { x, y, aim, r, dead, hp, armor, armorLeft, muzzleFlash, revealUntil } = other;
         state.targets = [{ x, y, aim, r, dead, hp, armor, armorLeft, muzzleFlash, revealUntil }];
         state.round.botAction = other.action && { ...other.action, bot: { x, y } };
-        state.round.enemyReady = other.ready;
       }
       return state;
     }
