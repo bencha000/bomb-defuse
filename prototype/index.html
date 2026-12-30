@@ -177,6 +177,28 @@
   }
   .overlay[hidden] { display: none; }
   #menu { cursor: pointer; }
+  .actions { display: flex; gap: 12px; margin-top: 20px; justify-content: center; }
+  .actions button, #return-menu {
+    background: #222735; color: var(--text); border: 1px solid #434958;
+    border-radius: 8px; padding: 12px 22px; font: inherit; font-size: 15px; cursor: pointer;
+  }
+  .actions button:first-child { background: var(--brand); color: #082c1c; font-weight: bold; border-color: transparent; }
+  .actions button:hover, #return-menu:hover, #lobby input:focus { border-color: var(--brand); }
+  #lobby .card { width: min(470px, 92vw); }
+  #lobby h1 { font-size: 30px; margin-bottom: 12px; }
+  #lobby label { display: block; text-align: left; font-size: 13px; margin: 14px 0; }
+  #lobby input {
+    display: block; padding: 10px; width: 100%; margin-top: 6px; outline: none;
+    background: #0f1118; color: var(--text); border: 1px solid #434958; border-radius: 6px; font: inherit;
+  }
+  #room-status { color: #ffc65c; margin: 16px 0; white-space: pre-line; line-height: 1.8; }
+  #network { font-size: 12px; color: #78c7ff; margin-top: 5px; }
+  #network { white-space: nowrap; }
+  #return-menu { margin-left: 12px; }
+  body.online #solo-help, body:not(.online) #online-help { display: none; }
+  body.online #c4-alert { top: 124px; }
+  button:disabled { opacity: 0.65; }
+
   .overlay .card {
     width: min(660px, 92vw); max-height: 94vh; overflow: auto;
     padding: 30px 34px; text-align: center;
@@ -200,11 +222,6 @@
     padding: 12px 14px; text-align: left; font-size: 12px; color: #b2b8c9;
     background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); border-radius: 10px;
   }
-  .start-line {
-    margin-top: 20px; font-size: 15px; font-weight: 600; color: var(--brand);
-    animation: blink 1.4s ease-in-out infinite;
-  }
-  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
   .audio-line { margin-top: 12px; font-size: 12px; color: var(--muted); }
   .score-line { margin: 4px 0 18px; font-size: 22px; font-weight: 700; letter-spacing: 1px; }
   .score-line .atk { color: #ffc65c; }
@@ -240,7 +257,7 @@
 
 <div id="match" class="panel">
   <div id="scores"><strong id="attack"></strong><b id="clock"></b><strong id="defense"></strong></div>
-  <div id="phase"></div>
+  <div id="phase"></div><div id="network" hidden></div>
 </div>
 <div id="objective" class="panel">
   <div id="bomb"></div>
@@ -274,7 +291,7 @@
   <b>WASD</b> 移动 · <b>Shift</b> 静步 · <b>C</b> 蹲行<br>
   <b>左键</b> 开火 / 出拳 · <b>R</b> 换弹 · <b>1-5</b> 切枪 · <b>0</b> 空手<br>
   <b>B</b> 商店 / 开战 · 按住 <b>E</b> 安放 / 拆除<br>
-  <b>M</b> 静音 · <b>[ ]</b> 音量 · <b>F</b> 选边 · <b>G</b> 难度
+  <b>M</b> 静音 · <b>[ ]</b> 音量<span id="solo-help"> · <b>F</b> 选边 · <b>G</b> 难度</span><span id="online-help"> · <b>Esc</b> 离开房间</span>
 </div>
 
 <div id="killfeed" hidden aria-live="polite"></div>
@@ -301,7 +318,7 @@
   <div class="card">
     <div class="eyebrow">2D 俯视爆破射击原型</div>
     <h1>BOMB DEFUSE</h1>
-    <p class="sub">单人对战 2 名 AI · 双包点 C4 爆破 · BO8 先到 5 分获胜</p>
+    <p class="sub">单机 1 对 2 / 联机 1 对 1 · 双包点 C4 爆破 · BO8 先到 5 分获胜</p>
     <div class="menu-options">
       <div><kbd>F</kbd> 阵营<b id="menu-side">进攻方</b></div>
       <div><kbd>G</kbd> 难度<b id="menu-diff">普通</b></div>
@@ -318,8 +335,29 @@
       <span><kbd>M</kbd> 静音</span>
       <span><kbd>[</kbd><kbd>]</kbd> 调节音量</span>
     </div>
-    <div class="start-line">点击任意处 或 按 <kbd>Enter</kbd> / <kbd>空格</kbd> 开始</div>
+    <div class="actions">
+      <button id="solo">单机打 AI　<kbd>Enter</kbd></button>
+      <button id="online">联机对战</button>
+    </div>
     <div class="audio-line">音效 <span id="menu-audio-state">70%</span> · 首次操作后启用声音</div>
+  </div>
+</section>
+
+<section id="lobby" class="overlay" hidden aria-label="联机对战">
+  <div class="card">
+    <div class="eyebrow">BOMB DEFUSE　/　1 V 1</div>
+    <h1>联机对战</h1>
+    <p class="sub">房主为玩家 A（进攻） · 加入者为玩家 B（防守）</p>
+    <div id="room-form">
+      <label>服务器地址<input id="server-url" spellcheck="false" autocomplete="off"></label>
+      <label>房间码<input id="room-code" placeholder="加入时填写 4 位数字" maxlength="4" inputmode="numeric" autocomplete="off"></label>
+      <div class="actions">
+        <button id="create">创建房间</button>
+        <button id="join">加入房间</button>
+      </div>
+    </div>
+    <div id="room-status" role="status"></div>
+    <div class="actions"><button id="back">返回主菜单</button></div>
   </div>
 </section>
 
@@ -328,19 +366,22 @@
     <div class="eyebrow">比赛结束 · BO8</div>
     <h1 id="rs-title">胜利</h1>
     <p class="sub" id="rs-subtitle"></p>
-    <div class="score-line" id="rs-score"></div>
+    <div class="score-line" id="rs-score"><span class="atk"></span> : <span class="def"></span></div>
     <div class="stat-grid">
       <div><span>击杀数</span><b id="rs-kills">0</b></div>
       <div><span>命中率</span><b id="rs-acc">—</b></div>
       <div><span>回合数</span><b id="rs-rounds">0</b></div>
     </div>
     <button type="button" id="restart-btn">重新开始</button>
-    <p class="tip">或按 Enter / 空格 重新开始</p>
+    <button id="return-menu">返回主菜单</button>
+    <p class="tip" id="result-tip">或按 Enter / 空格 重新开始</p>
   </div>
 </section>
 
 <script src="config.js"></script>
 <script src="audio.js"></script>
+<script src="core.js"></script>
+<script src="online.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

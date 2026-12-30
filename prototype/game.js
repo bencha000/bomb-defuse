@@ -31,81 +31,18 @@
   window.addEventListener('resize', resize);
   resize();
 
-  // ---------------------------------------------------------------- utils
-  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  const approach = (v, target, delta) => {
-    if (v < target) return Math.min(v + delta, target);
-    if (v > target) return Math.max(v - delta, target);
-    return v;
-  };
-  const deg2rad = (d) => (d * Math.PI) / 180;
-
-  // ---------------------------------------------------------------- world
-  const WORLD = { w: CFG.map.sizeMeters[0], h: CFG.map.sizeMeters[1] };
-
-  const WALLS = [
-    // 边界
-    { x: -1, y: -1, w: WORLD.w + 2, h: 1 },
-    { x: -1, y: WORLD.h, w: WORLD.w + 2, h: 1 },
-    { x: -1, y: -1, w: 1, h: WORLD.h + 2 },
-    { x: WORLD.w, y: -1, w: 1, h: WORLD.h + 2 },
-    // 相邻双包点之间的隔墙，中间留 3.5m 通道
-    { x: 21.75, y: 4.0, w: 0.5, h: 5.25 },
-    { x: 21.75, y: 12.75, w: 0.5, h: 7.25 },
-    // 掩体
-    { x: 9.0, y: 18.0, w: 2.0, h: 2.0 },
-    { x: 14.0, y: 23.0, w: 3.0, h: 1.2 },
-    { x: 24.0, y: 22.0, w: 1.5, h: 1.5 },
-    { x: 33.0, y: 16.0, w: 2.5, h: 1.0 },
-    { x: 30.0, y: 26.0, w: 2.0, h: 2.0 },
-    { x: 11.0, y: 7.0, w: 1.5, h: 1.5 },
-    { x: 36.0, y: 6.0, w: 1.2, h: 3.0 }
-  ];
-
-  const SITES = [
-    { name: 'A', x: 16, y: 11, r: CFG.map.siteRadiusM },
-    { name: 'B', x: 16 + CFG.map.siteCenterDistanceM, y: 11, r: CFG.map.siteRadiusM }
-  ];
-
-  // ---------------------------------------------------------------- player
-  const spawn = {
-    x: 7,
-    y: 28,
-    r: 0.45,
-    vx: 0,
-    vy: 0,
-    speed: 0,
-    aim: 0,
-    shotIndex: 0,
-    lastShotAt: -1e9,
-    recoveryAcc: 0,
-    nextPunchAt: 0,
-    reloading: false,
-    reloadEnd: 0,
-    reloadShell: -1,
-    muzzleFlash: 0,
-    hurtFlash: 0
-  };
-
-  const player = { ...spawn };
-  let weaponIndex = -1;
-  const owned = new Set();
-  let ammoState;
-  const weapon = () => CFG.weapons[weaponIndex];
-  const { melee } = CFG;
-  const pistolIndex = CFG.weapons.findIndex(w => w.id === 'pistol');
-  const freshAmmo = w => ({ ammo: w.mag, reserve: w.reserve, nextFireAt: 0 });
-
-  // 枪械和空拳分别统计，近战不占用商店编号。
-  let weaponStats;
-
-  // ---------------------------------------------------------------- targets
-  const targets = [];
-  const MAX_HP = 100;
-  const ai = CFG.ai;
+  const { createGame, WORLD, WALLS, SITES, MAX_HP, items, pistolIndex, clamp,
+    deg2rad, distance, clearSegment, actionSite, shotLevel, spreadDegFor, itemStatus } = window.BombCore;
+  const { ai, melee, round: times } = CFG;
   const difficulties = Object.keys(ai.difficulty);
   const difficulty = () => ai.difficulty[match.difficulty];
-  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  let local, player, targets, match, round;
+  let offset = 0;
+  let nextInput = 0;
+  let hurtFlash = 0;
+  const weapon = () => CFG.weapons[player.weaponIndex];
+  const getState = () => player.state;
+  const buttons = [];
 
   const tracers = [];
   const floats = [];
@@ -126,12 +63,38 @@
   function clearInput() {
     keys.clear();
     mouse.held = mouse.clicked = false;
-    round.action = null;
+  }
+
+  function command(msg) {
+    if (!local) return lobby.send(msg);
+    local.command(0, msg, performance.now());
+    applyState(local.view(0));
+    if (!el.shop.hidden) updateShop();
+  }
+
+  function restart() {
+    if (local) startMatch(performance.now());
+    else lobby.send({ type: 'rematch' });
+  }
+
+  function ready() {
+    el.shop.hidden = true;
+    command({ type: 'ready' });
+  }
+
+  function buyItem(index) {
+    if (!el.shop.hidden) command({ type: 'buy', index });
   }
 
   window.addEventListener('keydown', (e) => {
     if (e.repeat || e.altKey || e.metaKey) return;
-    const now = performance.now();
+    if (lobby.visible) {
+      if (e.code === 'Escape') lobby.disconnect();
+      return;
+    }
+    if (e.code === 'Escape' && !local) return lobby.disconnect();
+    if (e.target instanceof HTMLButtonElement && ['Enter', 'Space'].includes(e.code)) return;
+    const now = performance.now() + offset;
     // 全局音频控制：任何界面阶段都可用
     if (e.code === 'KeyM') {
       SFX.toggleMute();
@@ -165,23 +128,19 @@
     }
     if (round.phase === 'finished' && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) {
       e.preventDefault();
-      return startMatch(now);
+      return restart();
     }
     if (round.phase === 'buy' && now < round.deadline) {
-      if (e.code === 'KeyF' && round.number === 1) {
-        match.side = match.side === 'attack' ? 'defense' : 'attack';
-        deployTeams();
-        updateShop();
-      }
-      if (e.code === 'KeyG' && round.number === 1) {
-        match.difficulty = difficulties[(difficulties.indexOf(match.difficulty) + 1) % difficulties.length];
-        updateShop();
+      if (local && round.number === 1) {
+        if (e.code === 'KeyF') command({ type: 'side' });
+        if (e.code === 'KeyG') command({ type: 'difficulty',
+          value: difficulties[(difficulties.indexOf(match.difficulty) + 1) % difficulties.length] });
       }
       if (e.code === 'KeyB') {
         if (el.shop.hidden) {
           el.shop.hidden = false;
           updateShop();
-        } else startCombat(now);
+        } else ready();
       }
       if (/^Digit[1-7]$/.test(e.code) && !el.shop.hidden) buyItem(Number(e.code.slice(5)) - 1);
       return;
@@ -189,17 +148,17 @@
     if (round.phase !== 'combat' || player.dead) return;
     keys.add(e.code);
     if (['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight'].includes(e.code)) e.preventDefault();
-    if (e.code === 'KeyR' && weapon() && !round.action) startReload(now);
-    if (/^Digit[0-5]$/.test(e.code)) {
-      const idx = Number(e.code.slice(5)) - 1;
-      if ((idx === -1 || owned.has(idx)) && idx !== weaponIndex && !round.action) switchWeapon(idx);
-    }
+    if (e.code === 'KeyR') command({ type: 'reload' });
+    if (/^Digit[0-5]$/.test(e.code)) command({ type: 'switch', index: Number(e.code.slice(5)) - 1 });
   });
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code);
-    if (e.code === 'KeyE') round.action = null;
+    if (e.code === 'KeyE' && round.action) sendInput();
   });
-  window.addEventListener('blur', clearInput);
+  window.addEventListener('blur', () => {
+    clearInput();
+    if (round.phase === 'combat') sendInput();
+  });
 
   window.addEventListener('mousemove', (e) => {
     mouse.x = e.clientX;
@@ -207,6 +166,8 @@
   });
   canvas.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || round.phase !== 'combat' || player.dead || round.action) return;
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
     mouse.held = true;
     mouse.clicked = true;
     e.preventDefault();
@@ -216,159 +177,48 @@
   });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  // ---------------------------------------------------------------- state
-  function getState() {
-    // 原型用 C 代替 Ctrl：浏览器会拦截 Ctrl+W
-    const crouch = keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight');
-    const shift = keys.has('ShiftLeft') || keys.has('ShiftRight');
-    const moving = keys.has('KeyW') || keys.has('KeyA') || keys.has('KeyS') || keys.has('KeyD');
-    if (crouch) return 'crouch';
-    if (!moving) return 'idle';
-    if (shift) return 'walk';
-    return 'sprint';
-  }
-
-  function switchWeapon(idx) {
-    weaponIndex = idx;
-    player.reloading = false;
-    player.muzzleFlash = 0;
-    player.shotIndex = 0;
-    SFX.play('switchWeapon');
-  }
-
-  const gunFor = actor => actor === player ? weapon() : actor.gun;
-  const ammoFor = actor => actor === player ? ammoState[weaponIndex] : actor.ammoState;
-
-  function startReload(now, actor = player) {
-    const w = gunFor(actor);
-    const st = ammoFor(actor);
-    if (actor.reloading || st.ammo >= w.mag || st.reserve <= 0) return;
-    actor.reloading = true;
-    if (actor === player) SFX.play('reloadStart', { weapon: w.id });
-    // 散弹枪：逐发装填；其他武器：整体 reloadSec
-    if (w.reloadPerShellSec && st.ammo < w.mag) {
-      actor.reloadEnd = now + w.reloadPerShellSec * 1000;
-      actor.reloadShell = st.ammo; // 当前装填进度（弹匣已有）
-    } else {
-      actor.reloadEnd = now + w.reloadSec * 1000;
-      actor.reloadShell = -1;
-    }
-  }
-
-  // ---------------------------------------------------------------- match
-  const { economy, round: times } = CFG;
-  let match;
-  let round;
-
   function startMatch(now, opts = {}) {
-    match = {
-      attack: 0, defense: 0,
-      side: opts.side ?? 'attack',
-      difficulty: opts.difficulty ?? ai.defaultDifficulty,
-      money: economy.startMoney, losses: 0
-    };
-    weaponStats = new Map([...CFG.weapons, melee].map(w =>
-      [w, { kills: 0, damage: 0, hits: 0, shots: 0, lastTTK: null }]));
+    local = createGame({ now, ...opts });
+    offset = 0;
+    round = null;
     el.menu.hidden = true;
-    el.resultScreen.hidden = true;
     document.body.classList.remove('menu-open');
-    startRound(now);
+    applyState(local.view(0));
   }
 
-  function startRound(now) {
-    const number = match.attack + match.defense + 1;
-    const overtime = match.attack === CFG.match.roundsToWin - 1 && match.defense === match.attack;
-    round = {
-      number, overtime, phase: 'buy', deadline: now + times.buyTimeSec * 1000,
-      bomb: null, action: null, botAction: null, enemySite: SITES[(number - 1) % SITES.length]
-    };
-    clearInput();
-    // 先按上回合的生死处理装备，再重置生命、弹药和动作。加时独立发装备。
-    const carry = number > 1 && !overtime;
-    if (!carry || player.dead) {
-      owned.clear();
-      owned.add(pistolIndex);
-      player.armor = null;
-      player.armorLeft = 0;
-      weaponIndex = pistolIndex;
-    } else if (!weapon()) {
-      weaponIndex = [...owned].find(i => i !== pistolIndex) ?? pistolIndex;
+  function applyState(state) {
+    const previous = round;
+    ({ player, targets, match, round } = state);
+    if (!previous || previous.number !== round.number || previous.phase === 'menu' && round.phase !== 'menu') {
+      clearInput();
+      hurtFlash = 0;
+      tracers.length = floats.length = hurtDirs.length = 0;
+      hitMarker = null;
+      explosionFlash = 0;
+      stepTimer = 0;
+      c4BeepTimer = 0;
+      defuseTickTimer = 0;
+      lastHitFeedbackAt = -Infinity;
+      el.shop.hidden = true;
+      el.banner.hidden = true;
+      el.c4Alert.hidden = true;
+      el.resultScreen.hidden = true;
+      el.killfeed.replaceChildren();
+      el.killfeed.hidden = true;
+      el.restartBtn.disabled = false;
+      el.restartBtn.textContent = local ? '重新开始' : '再来一局';
+      document.getElementById('result-tip').textContent = local ? '或按 Enter / 空格 重新开始' : '双方确认后开始新一局';
+      document.getElementById('ready').textContent = local ? 'B　关闭商店并开战' : 'B　准备完毕 · 双方准备后开战';
     }
-    Object.assign(player, spawn, { hp: MAX_HP, dead: false, lastHitAt: -Infinity });
-    tracers.length = floats.length = hurtDirs.length = 0;
-    hitMarker = null;
-    explosionFlash = 0;
-    stepTimer = 0;
-    c4BeepTimer = 0;
-    defuseTickTimer = 0;
-    lastHitFeedbackAt = -Infinity;
-    deployTeams(carry);
-    ammoState = CFG.weapons.map(freshAmmo);
-    if (overtime) {
-      match.money = CFG.match.overtime.startMoney;
-      if (CFG.match.overtime.loadout === 'long-gun') equipGun(CFG.weapons.findIndex(w => w.id === 'rifle'));
-    }
-    el.shop.hidden = true;
-    el.banner.hidden = true;
-    el.c4Alert.hidden = true;
-    el.resultScreen.hidden = true;
-    el.killfeed.replaceChildren();
-    el.killfeed.hidden = true;
+    if (previous?.phase !== round.phase || player.dead) clearInput();
+    if (round.phase !== 'buy') el.shop.hidden = true;
+    if (!local && !el.shop.hidden) updateShop();
+    if (round.action) mouse.held = mouse.clicked = false;
+    for (const event of state.events) feedback(event);
   }
 
-  function startCombat(now) {
-    if (round.phase !== 'buy') return;
-    el.shop.hidden = true;
-    clearInput();
-    round.phase = 'combat';
-    round.deadline = now + times.combatTimeSec * 1000;
-    SFX.play('roundStart');
-  }
-
-  function credit(amount) {
-    const before = match.money;
-    match.money = Math.min(economy.maxMoney, before + amount);
-    return match.money - before;
-  }
-
-  function settle(winner, reason, now) {
-    if (round.phase !== 'combat') return;
-    clearInput();
-    player.reloading = false;
-    player.vx = player.vy = player.speed = 0;
-    round.botAction = null;
-    round.phase = 'result';
-    round.deadline = now + times.endTimeSec * 1000;
-    match[winner]++;
-    const won = winner === match.side;
-    const before = match.money;
-    if (won) {
-      match.losses = 0;
-      if (reason === 'defuse') credit(economy.defuseReward);
-      // 配置没有独立的守时奖金，沿用常规歼灭胜利奖金。
-      credit(reason === 'explode' ? economy.winBombExplode :
-        reason === 'defuse' ? economy.winDefuse : economy.winElimination);
-    } else {
-      credit(Math.min(economy.lossCap, economy.lossBase + match.losses * economy.lossStreakStep));
-      match.losses++;
-    }
-    const reasons = { explode: 'C4 爆炸', defuse: 'C4 已拆除', timeout: '超时未安放', elimination: '全歼敌人' };
-    const detail = !won && reason === 'elimination' ? '你已阵亡' : reasons[reason];
-    const reward = match.money - before;
-    round.result = `${won ? '胜利' : '失败'} · ${detail} · +$${reward}`;
-    round.matchOver = match[winner] >= CFG.match.roundsToWin;
-    const outcomeLabels = {
-      elimination: won ? '全歼敌方' : '我方被全歼',
-      explode: 'C4 爆炸', defuse: 'C4 已拆除', timeout: '超时未安放'
-    };
-    round.resultInfo = {
-      won, winner, reason,
-      title: won ? '回合胜利' : '回合失败',
-      detail: outcomeLabels[reason],
-      winnerName: winner === 'attack' ? '进攻方' : '防守方',
-      reward,
-      matchOver: round.matchOver
-    };
+  function resultSound() {
+    const { won, reason } = round.resultInfo;
     // 回合结束提示音：爆炸 / 拆除先播放对应音效，再补结算旋律
     const endSound = round.matchOver ? (won ? 'matchWin' : 'matchLose') : (won ? 'roundWin' : 'roundLose');
     if (reason === 'explode') {
@@ -387,95 +237,36 @@
     }
   }
 
-  const near = (point, radius) => Math.hypot(point.x - player.x, point.y - player.y) <= radius;
-  function actionSite() {
-    if (player.dead) return;
-    if (match.side === 'attack' && !round.bomb) return SITES.find(s => near(s, s.r));
-    if (match.side === 'defense' && round.bomb && near(round.bomb, CFG.map.defuseRadiusM)) {
-      return round.bomb.site;
+  function feedback(event) {
+    if (event.type === 'sound') return SFX.play(event.name, event.options);
+    if (event.type === 'trace') return tracers.push(event);
+    if (event.type === 'result') return resultSound();
+    if (event.type === 'plant') {
+      const byPlayer = match.side === 'attack';
+      c4BeepTimer = 0.35;
+      defuseTickTimer = 0;
+      SFX.play('planted', { byPlayer });
+      return addFeedSystem(`C4 已安放于 ${event.site} 点${byPlayer ? '' : ' · 敌方安放'}`);
     }
-  }
-
-  function plant(site, position, now) {
-    const byPlayer = match.side === 'attack';
-    round.carrier = null;
-    round.bomb = { x: position.x, y: position.y, site };
-    round.deadline = now + times.c4TimerSec * 1000;
-    round.action = null;
-    c4BeepTimer = 0.35;
-    defuseTickTimer = 0;
-    if (match.side === 'attack') credit(economy.plantReward);
-    SFX.play('planted', { byPlayer });
-    addFeedSystem(`C4 已安放于 ${site.name} 点${byPlayer ? '' : ' · 敌方安放'}`);
-  }
-
-  function updateRound(now) {
-    if (round.phase === 'result' && now >= round.deadline) {
-      if (round.matchOver) round.phase = 'finished';
-      else startRound(now);
+    const { x, y, head, damage, incoming, kill, enemy, weapon, ttk, reward } = event;
+    const label = (head ? '爆头 ' : '') + (incoming ? '−' : '') + Math.round(damage);
+    floats.push({ x, y, text: label, life: 0.7, max: 0.7, incoming });
+    if (incoming) {
+      hurtDirs.push({ angle: event.angle, life: 1, max: 1 });
+      hurtFlash = Math.min(1, hurtFlash + (kill ? 0.9 : 0.55));
+      SFX.play('hurt');
+      if (kill) addFeed('death', enemy, weapon, '你', head);
+      return;
     }
-    if (round.phase === 'buy' && now >= round.deadline) startCombat(round.deadline);
-    if (round.phase !== 'combat') return;
-
-    // 双方读条互斥，按完成时间和截止时间的先后顺序结算。
-    const job = round.botAction;
-    if (job && now >= job.end && job.end < round.deadline) {
-      round.botAction = null;
-      if (round.bomb) return settle('defense', 'defuse', now);
-      plant(job.site, job.bot, job.end);
+    const now = performance.now();
+    hitMarker = { life: 0.16, max: 0.16, head, kill };
+    if (kill) SFX.play('kill');
+    else if (now - lastHitFeedbackAt > 35) SFX.play('hit', { head });
+    lastHitFeedbackAt = now;
+    if (kill) {
+      addFeed('kill', '你', weapon, enemy, head, `+$${reward}`);
+      floats.push({ x: event.tx, y: event.ty - 0.8, text: `TTK ${ttk}ms · +$${reward}`, life: 1.2, max: 1.2, big: true });
     }
-    const site = actionSite();
-    if (!keys.has('KeyE') || round.action?.site !== site) round.action = null;
-    if (keys.has('KeyE') && site && !round.action) {
-      const duration = (round.bomb ? times.defuseTimeSec : times.plantTimeSec) * 1000;
-      round.action = { site, start: now, end: now + duration };
-      player.reloading = false;
-      mouse.held = mouse.clicked = false;
-    }
-    // 同一帧跨过两个截止点时，按实际先后判定，读条必须在倒计时结束前完成。
-    const a = round.action;
-    if (a && now >= a.end && a.end < round.deadline) {
-      if (round.bomb) return settle('defense', 'defuse', now);
-      plant(a.site, player, a.end);
-    }
-    if (now >= round.deadline) {
-      if (round.bomb) settle('attack', 'explode', now);
-      else settle('defense', 'timeout', now);
-    }
-  }
-
-  // ---------------------------------------------------------------- shop
-  const items = [...CFG.weapons, ...CFG.armor];
-  const buttons = [];
-
-  function equipGun(idx) {
-    if (CFG.weapons[idx].id !== 'pistol') {
-      for (const i of owned) if (CFG.weapons[i].id !== 'pistol') owned.delete(i);
-    }
-    owned.add(idx);
-    switchWeapon(idx);
-  }
-
-  function itemStatus(i) {
-    const item = items[i];
-    const equipped = item.armorValue ? player.armor === item && player.armorLeft === item.armorValue : owned.has(i);
-    const blocked = item.armorValue && player.armor?.armorValue > item.armorValue;
-    if (equipped) return '已装备';
-    if (blocked) return '已有更强护甲';
-    if (item.price > match.money) return '余额不足';
-    return '';
-  }
-
-  function buyItem(i) {
-    if (round.phase !== 'buy' || performance.now() >= round.deadline || el.shop.hidden || itemStatus(i)) return;
-    const item = items[i];
-    match.money -= item.price;
-    if (item.armorValue) {
-      player.armor = item;
-      player.armorLeft = item.armorValue;
-      SFX.play('uiClick');
-    } else equipGun(i);
-    updateShop();
   }
 
   function setupShop() {
@@ -491,98 +282,36 @@
       document.getElementById(item.armorValue ? 'vests' : 'guns').append(button);
       buttons.push(button);
     });
-    document.getElementById('ready').addEventListener('click', () => startCombat(performance.now()));
+    document.getElementById('ready').addEventListener('click', ready);
   }
 
   function updateShop() {
     el.balance.textContent = `$${match.money}`;
     buttons.forEach((button, i) => {
-      const status = itemStatus(i);
+      const status = itemStatus(player, i, match.money);
       button.disabled = !!status;
       button.classList.toggle('equipped', status === '已装备');
       const item = items[i];
-      const refill = player.armor === item && player.armorLeft < item.armorValue;
+      const refill = player.armor?.id === item.id && player.armorLeft < item.armorValue;
       button.lastElementChild.textContent = i === pistolIndex ? '免费配发' :
         `${status || (refill ? '补满' : '')} $${item.price}`;
     });
-    el.purchaseInfo.textContent = `${sideName()} · ${difficulty().name}${round.number === 1 ? ' · F 阵营 / G 难度' : ''} · 存活保留枪械和剩余护甲`;
+    el.purchaseInfo.textContent = local ? `${sideName()} · ${difficulty().name}${round.number === 1 ? ' · F 阵营 / G 难度' : ''} · 存活保留枪械和剩余护甲` : `${sideName()} · 双方准备或倒计时结束后开战`;
   }
 
   function sideName() {
     return match.side === 'attack' ? '进攻方' : '防守方';
   }
 
-  // ---------------------------------------------------------------- movement
-  function moveWithCollision(p, dx, dy) {
-    p.x += dx;
-    resolveCollision(p);
-    p.y += dy;
-    resolveCollision(p);
-    p.x = clamp(p.x, p.r, WORLD.w - p.r);
-    p.y = clamp(p.y, p.r, WORLD.h - p.r);
-  }
-
-  function resolveCollision(p) {
-    for (const w of WALLS) {
-      const cx = clamp(p.x, w.x, w.x + w.w);
-      const cy = clamp(p.y, w.y, w.y + w.h);
-      let ddx = p.x - cx;
-      let ddy = p.y - cy;
-      const d2 = ddx * ddx + ddy * ddy;
-      if (d2 >= p.r * p.r) continue;
-
-      if (d2 > 1e-9) {
-        const d = Math.sqrt(d2);
-        const push = p.r - d;
-        p.x += (ddx / d) * push;
-        p.y += (ddy / d) * push;
-      } else {
-        // 圆心在矩形内：沿最小穿透轴推出
-        const left = p.x - w.x;
-        const right = w.x + w.w - p.x;
-        const top = p.y - w.y;
-        const bottom = w.y + w.h - p.y;
-        const m = Math.min(left, right, top, bottom);
-        if (m === left) p.x = w.x - p.r;
-        else if (m === right) p.x = w.x + w.w + p.r;
-        else if (m === top) p.y = w.y - p.r;
-        else p.y = w.y + w.h + p.r;
-      }
-    }
-  }
-
-  function updateMovement(dt) {
-    const state = getState();
-    const speed = CFG.movement.modes[state].speedMps;
-
-    let dx = 0;
-    let dy = 0;
-    if (keys.has('KeyW')) dy -= 1;
-    if (keys.has('KeyS')) dy += 1;
-    if (keys.has('KeyA')) dx -= 1;
-    if (keys.has('KeyD')) dx += 1;
-    const len = Math.hypot(dx, dy);
-    if (len > 0) {
-      dx /= len;
-      dy /= len;
-    }
-
-    const accel = 60;
-    player.vx = approach(player.vx, dx * speed, accel * dt);
-    player.vy = approach(player.vy, dy * speed, accel * dt);
-    moveWithCollision(player, player.vx * dt, player.vy * dt);
-    player.speed = Math.hypot(player.vx, player.vy);
-  }
-
   // ---------------------------------------------------------------- camera
   const cam = { cx: WORLD.w / 2, cy: WORLD.h / 2, scale: 32 };
 
-  function updateCamera() {
+  function updateCamera(actor) {
     cam.scale = clamp(viewW / 32, 24, 48);
     const halfW = viewW / (2 * cam.scale);
     const halfH = viewH / (2 * cam.scale);
-    cam.cx = WORLD.w <= halfW * 2 ? WORLD.w / 2 : clamp(player.x, halfW, WORLD.w - halfW);
-    cam.cy = WORLD.h <= halfH * 2 ? WORLD.h / 2 : clamp(player.y, halfH, WORLD.h - halfH);
+    cam.cx = WORLD.w <= halfW * 2 ? WORLD.w / 2 : clamp(actor.x, halfW, WORLD.w - halfW);
+    cam.cy = WORLD.h <= halfH * 2 ? WORLD.h / 2 : clamp(actor.y, halfH, WORLD.h - halfH);
   }
 
   const worldToScreen = (x, y) => ({
@@ -594,386 +323,6 @@
     x: (x - viewW / 2) / cam.scale + cam.cx,
     y: (y - viewH / 2) / cam.scale + cam.cy
   });
-
-  // ---------------------------------------------------------------- shooting
-  function shotLevel(state, actor = player) {
-    const profile = CFG.accuracy.stateProfiles[state][gunFor(actor).class];
-    return profile[Math.min(actor.shotIndex, profile.length - 1)];
-  }
-
-  function spreadDegFor(state, actor = player) {
-    const w = gunFor(actor);
-    if (!w) return 0;
-    if (w.class === 'shotgun') {
-      return CFG.accuracy.shotgun.spreadDeg * CFG.accuracy.shotgun.stateMultiplier[state];
-    }
-    return CFG.accuracy.levelToSpreadDeg[shotLevel(state, actor)];
-  }
-
-  function fireOnce(now, actor = player) {
-    const w = gunFor(actor);
-    const st = ammoFor(actor);
-    if (actor.reloading || now < st.nextFireAt) return;
-    if (st.ammo <= 0) return startReload(now, actor);
-
-    const bot = actor !== player;
-    const state = bot ? 'idle' : getState(); // AI 停步瞄准后才开火
-    const rate = bot ? difficulty().fireRateRatio : 1;
-    st.ammo -= 1;
-    st.nextFireAt = now + 60000 / (w.rpm * rate);
-    actor.lastShotAt = now;
-    actor.recoveryAcc = 0;
-    actor.muzzleFlash = 0.06;
-    if (!bot) weaponStats.get(w).shots += 1;
-    if (bot) SFX.play('enemyShot', { weapon: w.id, distance: distance(actor, player) });
-    else SFX.play('gunshot', { weapon: w.id });
-
-    const aim = actor.aim + (bot ? (Math.random() * 2 - 1) * deg2rad(difficulty().aimErrorDeg) : 0);
-    const spread = deg2rad(spreadDegFor(state, actor));
-    for (let i = 0; i < (w.pellets || 1) && round.phase === 'combat'; i++) {
-      castAndHit(actor, aim + (Math.random() * 2 - 1) * spread, w.damagePerPellet ?? w.damage, now);
-    }
-    if (!w.pellets) actor.shotIndex = Math.min(actor.shotIndex + 1, 3);
-    if (st.ammo === 0 && round.phase === 'combat') startReload(now, actor);
-  }
-
-  function rayCircle(ox, oy, dx, dy, cx, cy, r) {
-    const ex = ox - cx;
-    const ey = oy - cy;
-    const b = ex * dx + ey * dy;
-    const c = ex * ex + ey * ey - r * r;
-    const disc = b * b - c;
-    if (disc < 0) return null;
-    const sq = Math.sqrt(disc);
-    let t = -b - sq;
-    if (t < 0) t = -b + sq;
-    return t >= 0 ? t : null;
-  }
-
-  function rayAabb(ox, oy, dx, dy, box) {
-    let tmin = -Infinity;
-    let tmax = Infinity;
-
-    if (Math.abs(dx) < 1e-9) {
-      if (ox < box.x || ox > box.x + box.w) return null;
-    } else {
-      let t1 = (box.x - ox) / dx;
-      let t2 = (box.x + box.w - ox) / dx;
-      if (t1 > t2) [t1, t2] = [t2, t1];
-      tmin = Math.max(tmin, t1);
-      tmax = Math.min(tmax, t2);
-    }
-
-    if (Math.abs(dy) < 1e-9) {
-      if (oy < box.y || oy > box.y + box.h) return null;
-    } else {
-      let t1 = (box.y - oy) / dy;
-      let t2 = (box.y + box.h - oy) / dy;
-      if (t1 > t2) [t1, t2] = [t2, t1];
-      tmin = Math.max(tmin, t1);
-      tmax = Math.min(tmax, t2);
-    }
-
-    if (tmax < 0 || tmin > tmax) return null;
-    return tmin >= 0 ? tmin : tmax;
-  }
-
-  // 距离衰减：fullM 内满伤，minM 外 minRatio，中间线性插值
-  function computeDamage(baseDamage, distance, falloff) {
-    if (!falloff) return baseDamage;
-    if (distance <= falloff.fullM) return baseDamage;
-    if (distance >= falloff.minM) return baseDamage * falloff.minRatio;
-    const t = (distance - falloff.fullM) / (falloff.minM - falloff.fullM);
-    return baseDamage * (1 - t * (1 - falloff.minRatio));
-  }
-
-  function castAndHit(actor, angle, baseDamage, now) {
-    const ox = actor.x;
-    const oy = actor.y;
-    const dx = Math.cos(angle);
-    const dy = Math.sin(angle);
-    const maxDist = 60;
-
-    let bestT = maxDist;
-    let hitTarget = null;
-
-    let hitRadius;
-    for (const t of actor === player ? targets : [player]) {
-      if (t.dead) continue;
-      const radius = t.r * (t === player ? CFG.movement.modes[getState()].hitboxScale ?? 1 : 1);
-      const tt = rayCircle(ox, oy, dx, dy, t.x, t.y, radius);
-      if (tt !== null && tt < bestT) {
-        bestT = tt;
-        hitTarget = t;
-        hitRadius = radius;
-      }
-    }
-
-    for (const w of WALLS) {
-      const tt = rayAabb(ox, oy, dx, dy, w);
-      if (tt !== null && tt < bestT) {
-        bestT = tt;
-        hitTarget = null;
-      }
-    }
-
-    const ex = ox + dx * bestT;
-    const ey = oy + dy * bestT;
-    tracers.push({ x1: ox, y1: oy, x2: ex, y2: ey, life: 0.07, max: 0.07, enemy: actor !== player });
-    if (!hitTarget) return;
-    // 俯视视角下以射线穿过的小中心圆为头部，双方采用相同倍率和护甲吸收规则。
-    const head = rayCircle(ox, oy, dx, dy, hitTarget.x, hitTarget.y, hitRadius * ai.headRadiusRatio) !== null;
-    const damage = computeDamage(baseDamage, bestT, gunFor(actor).distanceFalloff);
-    if (damage > 0.01) damageTarget(hitTarget, damage, head, ex, ey, now, actor);
-  }
-
-  function punch(now) {
-    if (now < player.nextPunchAt) return;
-    player.nextPunchAt = now + melee.cooldownMs;
-    weaponStats.get(melee).shots++;
-    let nearest = null;
-    let reach = melee.rangeM;
-    for (const t of targets) {
-      if (t.dead) continue;
-      const d = distance(player, t);
-      if (d > reach) continue;
-      const forward = (t.x - player.x) * Math.cos(player.aim) + (t.y - player.y) * Math.sin(player.aim);
-      if (forward < d * Math.cos(deg2rad(melee.halfAngleDeg)) || !clearSegment(player, t, WALLS)) continue;
-      nearest = t;
-      reach = d;
-    }
-    SFX.play('punch', { hit: !!nearest });
-    if (nearest) damageTarget(nearest, melee.damage, false, nearest.x, nearest.y, now, player);
-  }
-
-  function damageTarget(t, raw, head, x, y, now, from = null) {
-    const attack = gunFor(from ?? player) ?? melee;
-    // 慢射速武器的正常射击间隔可能超过原有的 800 ms 断连阈值。
-    const windowMs = attack.rpm ? Math.max(800, 60000 / attack.rpm + 400) : 800;
-    if (now - t.lastHitAt > windowMs) t.firstHitAt = now;
-    t.lastHitAt = now;
-    const total = raw * (head ? ai.headshotMultiplier : 1);
-    const absorbed = Math.min(t.armorLeft, total * (t.armor?.absorptionRatio ?? 0));
-    t.armorLeft -= absorbed;
-    if (t.armorLeft === 0) t.armor = null;
-    const damage = total - absorbed;
-    t.hp = Math.max(0, t.hp - damage);
-    t.dead = t.hp <= 0;
-    const label = (head ? '爆头 ' : '') + (t === player ? '−' : '') + Math.round(damage);
-    floats.push({ x, y, text: label, life: 0.7, max: 0.7, incoming: t === player });
-    if (t === player) {
-      const attacker = from && from !== player ? from : null;
-      if (attacker) attacker.revealUntil = now + 1000;
-      hurtDirs.push({
-        angle: attacker ? Math.atan2(attacker.y - player.y, attacker.x - player.x) : 0,
-        life: 1.0, max: 1.0
-      });
-      player.hurtFlash = Math.min(1, player.hurtFlash + (t.dead ? 0.9 : 0.55));
-      SFX.play('hurt');
-      if (t.dead) {
-        clearInput();
-        t.reloading = false;
-        t.speed = t.vx = t.vy = 0;
-        addFeed('death', attacker?.name || '敌人', attacker?.gun?.name || '枪械', '你', head);
-        // 安放后进攻方阵亡，防守方仍须在爆炸前拆包。
-        if (match.side === 'defense' || !round.bomb) {
-          settle(match.side === 'attack' ? 'defense' : 'attack', 'elimination', now);
-        }
-      }
-      return;
-    }
-
-    const s = weaponStats.get(attack);
-    s.hits += 1;
-    s.damage += damage;
-    hitMarker = { life: 0.16, max: 0.16, head, kill: t.dead };
-    if (t.dead) SFX.play('kill');
-    else if (now - lastHitFeedbackAt > 35) SFX.play('hit', { head });
-    lastHitFeedbackAt = now;
-
-    if (t.dead) {
-      t.state = 'dead';
-      if (round.botAction?.bot === t) round.botAction = null;
-      if (round.carrier === t) {
-        round.carrier = null;
-        round.dropped = { x: t.x, y: t.y };
-      }
-      const ttk = Math.round(now - t.firstHitAt);
-      s.kills += 1;
-      s.lastTTK = ttk;
-      const reward = credit(attack.killReward);
-      addFeed('kill', '你', attack.name, t.name || '敌人', head, `+$${reward}`);
-      floats.push({ x: t.x, y: t.y - 0.8, text: `TTK ${ttk}ms · +$${reward}`, life: 1.2, max: 1.2, big: true });
-      if (targets.every(target => target.dead) && !(round.bomb && match.side === 'defense')) {
-        settle(match.side, 'elimination', now);
-      }
-    }
-  }
-
-  // ---------------------------------------------------------------- enemy AI
-  // 用掩体外扩后的四角作航点。视线只检查原墙，移动路径还要给碰撞半径留空间。
-  const botRadius = ai.radiusM;
-  const obstacles = WALLS.slice(4).map(w => ({
-    x: w.x - botRadius, y: w.y - botRadius,
-    w: w.w + 2 * botRadius, h: w.h + 2 * botRadius
-  }));
-  const corners = obstacles.flatMap(w => [w.x - 0.05, w.x + w.w + 0.05].flatMap(x =>
-    [w.y - 0.05, w.y + w.h + 0.05].map(y => ({ x, y }))));
-
-  function clearSegment(a, b, boxes) {
-    return !boxes.some(box => {
-      const t = rayAabb(a.x, a.y, b.x - a.x, b.y - a.y, box);
-      return t !== null && t <= 1;
-    });
-  }
-
-  // 仅在目标变化时寻路。缓存静态航点之间的可见边，按实际距离选最短路。
-  const edges = new Map(corners.map(a => [a, corners.filter(b => a !== b && clearSegment(a, b, obstacles))]));
-  function findRoute(start, goal) {
-    if (clearSegment(start, goal, obstacles)) return [goal];
-    const pending = new Set([...corners, goal]);
-    const cost = new Map([[start, 0]]);
-    const previous = new Map();
-    let node = start;
-    while (node && node !== goal) {
-      const neighbors = node === start ? corners.filter(p => clearSegment(start, p, obstacles))
-        : edges.get(node);
-      const next = clearSegment(node, goal, obstacles) ? [...neighbors, goal] : neighbors;
-      for (const p of next) {
-        const d = cost.get(node) + distance(node, p);
-        if (d < (cost.get(p) ?? Infinity)) {
-          cost.set(p, d);
-          previous.set(p, node);
-        }
-      }
-      node = null;
-      for (const p of pending) {
-        if (cost.get(p) < (cost.get(node) ?? Infinity)) node = p;
-      }
-      pending.delete(node);
-    }
-    const path = [];
-    for (let p = node; p && p !== start; p = previous.get(p)) path.unshift(p);
-    return path;
-  }
-
-  const patrols = SITES.map((site, i) => [
-    { x: site.x + (i ? 2 : -2), y: site.y + 2.5 },
-    { x: site.x + (i ? -4 : 4), y: site.y },
-    { x: site.x, y: site.y - 2 }
-  ]);
-
-  function deployTeams(carry = false) {
-    const attacking = match.side === 'defense'; // 从 AI 视角
-    player.x = attacking ? 19.5 : spawn.x;
-    player.y = attacking ? 4.5 : spawn.y;
-    const previous = targets.splice(0);
-    const defaultGun = CFG.weapons.find(w => w.id === ai.weapon);
-    const defaultArmor = CFG.armor.find(a => a.id === ai.armor);
-    for (let i = 0; i < ai.enemyCount; i++) {
-      const survivor = carry && previous[i] && !previous[i].dead ? previous[i] : null;
-      const gun = survivor ? survivor.gun : defaultGun;
-      const armor = survivor ? survivor.armor : defaultArmor;
-      const armorLeft = survivor ? survivor.armorLeft : (armor?.armorValue ?? 0);
-      const home = SITES[i % SITES.length];
-      const site = attacking ? round.enemySite : home;
-      const patrol = patrols[SITES.indexOf(site)];
-      const pos = attacking ? { x: spawn.x + (i % 4) * 2, y: spawn.y + Math.floor(i / 4) * 1.5 }
-        : { x: home.x, y: home.y - Math.floor(i / 2) * 1.5 };
-      targets.push({
-        ...spawn, ...pos, r: botRadius, dead: false, hp: MAX_HP, armor, armorLeft,
-        name: `敌人 ${i + 1}`, revealUntil: 0,
-        gun, ammoState: freshAmmo(gun), lastHitAt: -Infinity,
-        state: attacking ? 'advance' : 'patrol', aim: attacking ? -Math.PI / 2 : Math.PI / 2,
-        patrol, waypoint: i % patrol.length, readyAt: 0
-      });
-    }
-    round.carrier = attacking ? targets[0] : null;
-    round.dropped = null;
-  }
-
-  function moveBot(bot, goal, dt) {
-    if (bot.goal !== goal) {
-      bot.goal = goal;
-      bot.path = findRoute(bot, goal);
-    }
-    const next = bot.path[0];
-    if (!next) return;
-    const d = distance(bot, next);
-    const step = Math.min(ai.moveSpeedMps * dt, d);
-    bot.aim = Math.atan2(next.y - bot.y, next.x - bot.x);
-    moveWithCollision(bot, Math.cos(bot.aim) * step, Math.sin(bot.aim) * step);
-    if (distance(bot, next) < 0.001) bot.path.shift();
-  }
-
-  function chooseBotState(bot, assigned, alone, now, dt) {
-    // 读条期间停步且不能开火。完成和死亡分别由回合时钟、伤害处理解除锁定。
-    if (round.botAction?.bot === bot) return bot.state;
-    if (bot === round.carrier && distance(bot, round.enemySite) <= round.enemySite.r) return 'plant';
-
-    const retaking = match.side === 'attack' && round.bomb && bot === assigned;
-    const hasAmmo = bot.ammoState.ammo + bot.ammoState.reserve > 0;
-    // 有队友掩护时专心回防，单人回防先处理视野内的威胁。
-    if ((!retaking || alone) && hasAmmo && !player.dead &&
-        distance(bot, player) <= ai.sightRangeM && clearSegment(bot, player, WALLS)) {
-      if (bot.state !== 'aim' && bot.state !== 'fire') bot.readyAt = now + difficulty().reactionMs;
-      const diff = Math.atan2(player.y - bot.y, player.x - bot.x) - bot.aim;
-      const turn = Math.atan2(Math.sin(diff), Math.cos(diff));
-      const step = deg2rad(ai.turnDegPerSec) * dt;
-      bot.aim += clamp(turn, -step, step);
-      return Math.abs(turn) > step || now < bot.readyAt ? 'aim' : 'fire';
-    }
-    if (round.dropped && bot === assigned) return 'recover';
-    if (retaking) return distance(bot, round.bomb) <= CFG.map.defuseRadiusM ? 'defuse' : 'retake';
-    if (bot === round.carrier) return 'advance';
-    return round.bomb || match.side === 'defense' ? 'guard' : 'patrol';
-  }
-
-  function updateBots(now, dt) {
-    const alive = targets.filter(t => !t.dead);
-    const objective = round.dropped || (match.side === 'attack' && round.bomb);
-    // 同一个目标只指派一名存活队员。阵亡后由最近的队友接手，重新读条。
-    if (objective && (!round.assigned || round.assigned.dead)) {
-      round.assigned = alive.slice().sort((a, b) => distance(a, objective) - distance(b, objective))[0];
-    }
-    for (const bot of alive) {
-      if (round.phase !== 'combat') break;
-      bot.muzzleFlash = Math.max(0, bot.muzzleFlash - dt);
-      updateGun(bot, now, dt);
-      bot.state = chooseBotState(bot, round.assigned, alive.length === 1, now, dt);
-      switch (bot.state) {
-        case 'aim': break;
-        case 'fire': fireOnce(now, bot); break;
-        case 'recover':
-          moveBot(bot, round.dropped, dt);
-          if (distance(bot, round.dropped) < bot.r) {
-            round.carrier = bot;
-            round.dropped = null;
-            round.assigned = null;
-          }
-          break;
-        case 'advance': moveBot(bot, round.enemySite, dt); break;
-        case 'retake': moveBot(bot, round.bomb, dt); break;
-        case 'plant':
-        case 'defuse': {
-          if (round.botAction) break;
-          bot.reloading = false;
-          const site = round.bomb?.site || round.enemySite;
-          const duration = bot.state === 'plant' ? times.plantTimeSec : times.defuseTimeSec;
-          round.botAction = { bot, site, end: now + duration * 1000 };
-          break;
-        }
-        case 'patrol':
-        case 'guard': {
-          const route = round.bomb ? patrols[SITES.indexOf(round.bomb.site)] : bot.patrol;
-          const goal = route[bot.waypoint];
-          moveBot(bot, goal, dt);
-          if (distance(bot, goal) < 0.01) bot.waypoint = (bot.waypoint + 1) % route.length;
-          break;
-        }
-      }
-    }
-  }
 
   // ---------------------------------------------------------------- render
   function drawGrid() {
@@ -1101,7 +450,7 @@
     if (player.dead) return;
     const p = worldToScreen(player.x, player.y);
     const r = player.r * cam.scale;
-    if (performance.now() - player.lastHitAt < 180) {
+    if (now - player.lastHitAt < 180) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, r + 5, 0, Math.PI * 2);
       ctx.strokeStyle = '#ff8066';
@@ -1111,7 +460,7 @@
 
     // 空拳用真实攻击范围替代散布锥，出拳时短暂高亮。
     const unarmed = !weapon();
-    const spread = deg2rad(unarmed ? melee.halfAngleDeg : spreadDegFor(getState()));
+    const spread = deg2rad(unarmed ? melee.halfAngleDeg : spreadDegFor(getState(), player));
     const len = (unarmed ? melee.rangeM : 9) * cam.scale;
     const swinging = unarmed && player.nextPunchAt - now > melee.cooldownMs - 130;
     ctx.beginPath();
@@ -1193,7 +542,7 @@
 
   function drawCrosshair() {
     const state = getState();
-    const spread = deg2rad(spreadDegFor(state));
+    const spread = deg2rad(spreadDegFor(state, player));
     const radius = Math.tan(spread) * 9 * cam.scale;
 
     ctx.strokeStyle = 'rgba(255,255,255,0.85)';
@@ -1220,8 +569,8 @@
       ctx.fillStyle = `rgba(255, 170, 80, ${0.45 * explosionFlash})`;
       ctx.fillRect(0, 0, viewW, viewH);
     }
-    if (player.hurtFlash > 0.01) {
-      const flash = player.hurtFlash;
+    if (hurtFlash > 0.01) {
+      const flash = hurtFlash;
       const inner = Math.min(viewW, viewH) * 0.32;
       const outer = Math.hypot(viewW, viewH) * 0.62;
       const g = ctx.createRadialGradient(viewW / 2, viewH / 2, inner, viewW / 2, viewH / 2, outer);
@@ -1447,7 +796,8 @@
     resultScreen: document.getElementById('result-screen'),
     rsTitle: document.getElementById('rs-title'),
     rsSubtitle: document.getElementById('rs-subtitle'),
-    rsScore: document.getElementById('rs-score'),
+    rsAttack: document.querySelector('#rs-score .atk'),
+    rsDefense: document.querySelector('#rs-score .def'),
     rsKills: document.getElementById('rs-kills'),
     rsAcc: document.getElementById('rs-acc'),
     rsRounds: document.getElementById('rs-rounds'),
@@ -1536,7 +886,8 @@
     let totalKills = 0;
     let totalHits = 0;
     let totalShots = 0;
-    weaponStats.forEach((s, w) => {
+    player.stats.forEach((s, i) => {
+      const w = CFG.weapons[i] ?? melee;
       totalKills += s.kills;
       totalHits += s.hits;
       totalShots += s.shots * (w.pellets || 1);
@@ -1544,8 +895,9 @@
     const acc = totalShots ? `${Math.round(totalHits / totalShots * 100)}%` : '—';
     el.rsTitle.textContent = playerWon ? '胜利' : '失败';
     el.rsTitle.className = playerWon ? 'win' : 'lose';
-    el.rsSubtitle.textContent = `你以${sideName()}身份作战 · ${difficulty().name}难度 · 先到 ${CFG.match.roundsToWin} 分获胜`;
-    el.rsScore.innerHTML = `<span class="atk">进攻 ${match.attack}</span> : <span class="def">${match.defense} 防守</span>`;
+    el.rsSubtitle.textContent = `你以${sideName()}身份作战 · ${local ? difficulty().name + "难度" : "联机 1v1"} · 先到 ${CFG.match.roundsToWin} 分获胜`;
+    el.rsAttack.textContent = '进攻 ' + match.attack;
+    el.rsDefense.textContent = match.defense + ' 防守';
     el.rsKills.textContent = String(totalKills);
     el.rsAcc.textContent = acc;
     el.rsRounds.textContent = String(match.attack + match.defense);
@@ -1555,7 +907,7 @@
   function setupUi() {
     el.restartBtn.addEventListener('click', () => {
       SFX.play('uiClick');
-      startMatch(performance.now());
+      restart();
     });
     el.menu.addEventListener('click', () => startFromMenu());
     if (typeof SFX.onChange === 'function') SFX.onChange(refreshAudioUi);
@@ -1600,7 +952,7 @@
     el.clock.textContent = finished ? '终场' : clock;
     el.buyClock.textContent = clock;
     el.phase.textContent = `${CFG.match.format} · ${round.overtime ? '加时' : '第 ' + round.number + ' 回合'} · ${phases[round.phase]}`;
-    el.side.textContent = `${sideName()} · ${difficulty().name}`;
+    el.side.textContent = `${sideName()} · ${local ? difficulty().name : "1v1"}`;
     el.hp.textContent = Math.ceil(player.hp);
     el.hp.style.color = player.hp > 35 ? '#32f08c' : '#ff8066';
     el.enemies.textContent = `敌人 ${targets.filter(t => !t.dead).length}/${targets.length}`;
@@ -1614,12 +966,17 @@
       return;
     }
     if (round.phase === 'buy') {
+      if (!local) {
+        el.bomb.textContent = `${sideName()} · ${weapon()?.name || '空手'} · 对方${round.enemyReady ? '已准备' : '购买中'}`;
+        el.hint.textContent = player.ready ? '已准备 · 等待对方或倒计时结束' : 'B 打开商店 · 再按 B 准备';
+        return;
+      }
       el.bomb.textContent = `${sideName()} · ${weapon()?.name || '空手'}${round.number === 1 ? ' · F 阵营 / G 难度' : ''}`;
       el.hint.textContent = round.number === 1 && !player.armor
         ? '手枪已配发 · B 打开商店 · 6 买半甲 · B 开战' : '按 B 购买装备 · 再按 B 开战';
       return;
     }
-    const site = actionSite();
+    const site = actionSite(player, round);
     const attack = match.side === 'attack';
     const verb = attack ? '安放' : '拆除';
     if (round.bomb) {
@@ -1650,8 +1007,8 @@
   function updateHud(fps, now) {
     updateMatchHud(now);
     const w = weapon();
-    const st = ammoState[weaponIndex];
-    const stats = weaponStats.get(w || melee);
+    const st = player.ammo;
+    const stats = player.stats.at(player.weaponIndex);
     const state = getState();
     el.state.textContent = state.toUpperCase();
     el.speed.textContent = `${player.speed.toFixed(2)} m/s`;
@@ -1668,10 +1025,10 @@
       el.rpm.textContent = now < player.nextPunchAt ? `冷却 ${((player.nextPunchAt - now) / 1000).toFixed(2)} s` : '可出拳';
       return;
     }
-    const level = w.class === 'shotgun' ? '固定锥' : String(shotLevel(state));
-    const spread = spreadDegFor(state).toFixed(2);
+    const level = w.class === 'shotgun' ? '固定锥' : String(shotLevel(state, player));
+    const spread = spreadDegFor(state, player).toFixed(2);
 
-    el.weapon.textContent = `${w.name}  ·  ${weaponIndex + 1}/${CFG.weapons.length}`;
+    el.weapon.textContent = `${w.name}  ·  ${player.weaponIndex + 1}/${CFG.weapons.length}`;
     el.level.textContent = player.reloading ? '换弹中' : level;
     el.spread.textContent = `±${spread}°`;
     el.ammo.textContent = player.reloading
@@ -1686,65 +1043,8 @@
   let last = performance.now();
   let fps = 60;
 
-  function updateGun(actor, now, dt) {
-    const w = gunFor(actor);
-    const st = ammoFor(actor);
-    // 精度恢复：停火 0.4s 后每 0.1s 回一挡
-    if (now - actor.lastShotAt > CFG.accuracy.recoveryDelaySec * 1000) {
-      actor.recoveryAcc += dt;
-      const step = 1 / CFG.accuracy.recoveryLevelsPerSec;
-      while (actor.recoveryAcc >= step && actor.shotIndex > 0) {
-        actor.shotIndex -= 1;
-        actor.recoveryAcc -= step;
-      }
-    } else {
-      actor.recoveryAcc = 0;
-    }
-
-    // 换弹：散弹逐发，其他整体
-    if (actor.reloading && now >= actor.reloadEnd) {
-      if (w.reloadPerShellSec && actor.reloadShell >= 0) {
-        // 散弹逐发装填
-        actor.reloadShell += 1;
-        st.ammo += 1;
-        st.reserve -= 1;
-        if (actor === player) SFX.play('shell');
-        if (actor.reloadShell >= w.mag || st.reserve <= 0) {
-          actor.reloading = false;
-          if (actor === player) SFX.play('reloadEnd');
-        } else {
-          actor.reloadEnd = now + w.reloadPerShellSec * 1000;
-        }
-      } else {
-        // 其他武器整体装填
-        const need = w.mag - st.ammo;
-        const take = Math.min(need, st.reserve);
-        st.ammo += take;
-        st.reserve -= take;
-        actor.reloading = false;
-        if (actor === player) SFX.play('reloadEnd');
-      }
-    }
-  }
-
-  function updateWeapon(now, dt) {
-    if (!weapon()) {
-      if (mouse.clicked || mouse.held) punch(now);
-      mouse.clicked = false;
-      return;
-    }
-    updateGun(player, now, dt);
-    // 开火
-    const w = weapon();
-    if (mouse.clicked) {
-      mouse.clicked = false;
-      if (w.class !== 'auto') fireOnce(now);
-    }
-    if (mouse.held && w.class === 'auto') fireOnce(now);
-  }
-
   function updateFeedback(now, dt) {
-    if (player.hurtFlash > 0) player.hurtFlash = Math.max(0, player.hurtFlash - dt * 2.4);
+    if (hurtFlash > 0) hurtFlash = Math.max(0, hurtFlash - dt * 2.4);
     if (explosionFlash > 0) explosionFlash = Math.max(0, explosionFlash - dt * 1.6);
     for (let i = hurtDirs.length - 1; i >= 0; i -= 1) {
       hurtDirs[i].life -= dt;
@@ -1796,18 +1096,42 @@
     }
   }
 
+  function aimAtMouse(actor) {
+    const mw = screenToWorld(mouse.x, mouse.y);
+    return Math.atan2(mw.y - actor.y, mw.x - actor.x);
+  }
+
+  function sendInput() {
+    const input = { type: 'input', keys: [...keys], aim: aimAtMouse(player),
+      held: mouse.held, clicked: mouse.clicked };
+    if (local) local.command(0, input, performance.now());
+    else lobby.send(input);
+    mouse.clicked = false;
+  }
+
+  const lobby = window.createLobby((state, serverTime) => {
+    local = null;
+    offset = serverTime - performance.now();
+    applyState(state);
+  }, showMenu);
+
   function frame(now) {
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     fps += (1 / Math.max(dt, 1e-4) - fps) * 0.08;
-    if (round.phase === 'combat' && !player.dead) updateMovement(dt);
-    updateRound(now);
-    updateCamera();
-    const mw = screenToWorld(mouse.x, mouse.y);
-    player.aim = Math.atan2(mw.y - player.y, mw.x - player.x);
-    if (round.phase === 'combat' && !player.dead && !round.action) updateWeapon(now, dt);
-    if (round.phase === 'combat') updateBots(now, dt);
-    if (player.muzzleFlash > 0) player.muzzleFlash -= dt;
+    if (round.phase === 'combat' && !player.dead && (local || now >= nextInput)) {
+      sendInput();
+      nextInput = now + 1000 / CFG.netcode.clientInputHz;
+    }
+    if (local && round.phase !== 'menu') {
+      local.step(now, dt, actor => {
+        updateCamera(actor);
+        return aimAtMouse(actor);
+      });
+      applyState(local.view(0));
+    }
+    now += offset;
+    updateCamera(player);
     updateFeedback(now, dt);
 
     // 绘制

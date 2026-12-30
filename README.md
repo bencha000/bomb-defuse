@@ -4,13 +4,16 @@
 目标是做一款轻量爆破射击游戏，包含双包点地图、短回合、装备购买和
 以移动状态决定精度的枪械系统。
 
-项目**尚未完成**，当前浏览器原型可单人对战两名 AI，任选攻防阵营打完一局 BO8。
+项目**尚未完成**，当前可选单机对战两名 AI，或两人通过房间码联机打完一局 BO8。
 
 ![原型截图](docs/screenshot.png)
 
 ## 当前进度
 
 **已完成**
+
+- **联机对战（P2）**：1v1 房间，房主进攻、加入者防守。服务器以 30 Hz 运行共享规则，
+  客户端发送操作、显示快照和延迟。支持双方提前准备、终场重赛和断线提示。
 
 - **回合与比分**：购买 15 秒、战斗 90 秒、结算 5 秒，先到 5 分获胜。
   4–4 时加赛一回合，资金重置为 $10000，配发步枪。默认进攻，首回合可选防守，整局固定阵营。
@@ -66,8 +69,7 @@
 
 **未完成（路线图）**
 
-1. 正式换边规则、投掷物
-2. 联机（服务器权威，放在最后）
+- 正式换边规则、投掷物
 
 ## 运行方式
 
@@ -77,7 +79,15 @@
 | 桌面版 | `pip install pywebview`，然后 `python main.py` |
 | 安装包 | 运行 `BombDefuse-Setup.exe`（单文件桌面版，已按最新源码重新打包，内含 `prototype/` 全部文件） |
 
-## 操作
+## 联机对战
+
+在仓库根目录执行 `npm --prefix server ci --omit=dev`，然后 `node server/index.js`。
+两人打开 `http://服务器地址:8080/`，选择「联机对战」。也可以直接打开本地 HTML 或桌面版，
+把地址改为 `ws://服务器地址:8080`。一人创建房间，另一人填写 4 位房间码加入。
+两人按 **B** 打开商店、再按 **B** 准备，双方准备完毕或 15 秒到时开战。
+**Esc** 离开并关闭房间。Linux 后台运行、配置与测试见 [服务器说明](server/README.md)。
+
+## 单机操作
 
 打开页面先在开始菜单按 **F** 选阵营、**G** 选难度，再点击任意处或按 **Enter / 空格** 开始。
 首回合已有手枪，可按 **B → 6 → B** 花 $650 买半甲并立即开战，剩余 $150。
@@ -113,7 +123,7 @@
 | 困难 | 400 ms | ±4.5° | 75% | 225 发/分 |
 
 敌人需要转向完成才能开火。利用掩体切断视线后，再次被发现时会重新计算反应时间。
-两份配置中的 `ai.enemyCount` 控制敌人数，`ai.defaultDifficulty` 控制默认难度。
+共享配置中的 `ai.enemyCount` 控制敌人数，`ai.defaultDifficulty` 控制默认难度。
 
 ## 目录结构
 
@@ -122,9 +132,12 @@ main.py                  pywebview 桌面入口 / PyInstaller 打包入口
 bomb_defuse_config.json  完整数值配置（回合、移动、精度、武器、经济、AI）
 prototype/
   index.html             页面骨架与 HUD
-  config.js              原型加载的数值子集（与 json 保持一致）
+  config.js              浏览器和服务器共用的运行配置（与 JSON 对应字段保持一致）
+  core.js                无 DOM 规则、对局状态、单机 AI、快照与反馈事件
+  online.js              房间界面、WebSocket 连接与延迟测量
   audio.js               WebAudio 合成音效与静音/音量管理
-  game.js                回合、敌方 AI、射击与 Canvas 渲染
+  game.js                输入、HUD、音效反馈与 Canvas 渲染
+server/                  Node.js 权威服务器、依赖锁、测试与部署说明
 docs/screenshot.png      原型截图
 docs/p1b-menu.png        P1-b 开始菜单截图
 docs/p1b-combat.png      P1-b 战斗 HUD 与小地图截图
@@ -138,7 +151,7 @@ BombDefuse-Setup.exe     单文件桌面安装包（已按最新源码重新打�
 
 所有可调数值集中在 `bomb_defuse_config.json`：回合时长（购买 15 s / 战斗 90 s / C4 40 s）、
 移动四档速度、10 档精度曲线、5 把枪的伤害与衰减、空拳参数（`melee`）、经济参数等。
-`prototype/config.js` 是原型实际读取的子集，改动数值时两处需要同步。
+`prototype/config.js` 是单机和联机运行时共用的子集，支持直接打开 HTML。改动数值时同步更新 JSON 和该子集，再用 `npm --prefix server test` 核对。
 
 ## 说明
 

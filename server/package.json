@@ -1,0 +1,12 @@
+{
+  "name": "bomb-defuse-server",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}

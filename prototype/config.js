@@ -1,5 +1,6 @@
 // file:// 下直接加载，使用的配置子集与 bomb_defuse_config.json 保持一致。
-window.GAME_CONFIG = {
+const GAME_CONFIG = {
+  netcode: { serverTickHz: 30, clientInputHz: 60 },
   match: {
     playersPerTeam: 3, format: "BO8", roundsToWin: 5, sideSwitchAfterRound: 4,
     overtime: { rounds: 1, startMoney: 10000, side: "random", loadout: "long-gun" }
@@ -107,3 +108,6 @@ window.GAME_CONFIG = {
       distanceFalloff: { fullM: 4, minM: 10, minRatio: 0.0 } }
   ]
 };
+
+if (typeof module === 'object' && module.exports) module.exports = GAME_CONFIG;
+else window.GAME_CONFIG = GAME_CONFIG;
