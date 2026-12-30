@@ -65,7 +65,8 @@
 - **开始菜单与结算（P1-b）**：进入页面先显示开始界面（游戏名、操作说明、F 选边、
   G 难度、点击或 Enter/空格开始）；终场后显示结算界面（胜负、比分、击杀数、命中率、
   回合数与重新开始按钮）。
-- **桌面封装**：`main.py` 用 pywebview 把网页原型包成 Windows 窗口，可打包为单文件 exe
+- **桌面封装与安装包**：`main.py` 用 pywebview 把网页原型包成 Windows 窗口，可打包为单文件 exe；
+  `installer/BombDefuse-Installer.exe` 用 Inno Setup 封装为标准 Windows 安装程序（每用户安装、快捷方式、卸载项）。
 
 **未完成（路线图）**
 
@@ -77,7 +78,44 @@
 | --- | --- |
 | 浏览器（最快） | 直接打开 `prototype/index.html` |
 | 桌面版 | `pip install pywebview`，然后 `python main.py` |
-| 安装包 | 运行 `BombDefuse-Setup.exe`（单文件桌面版，已按最新源码重新打包，内含 `prototype/` 全部文件） |
+| 单文件便携版 | 直接运行仓库根目录的 `BombDefuse-Setup.exe`（PyInstaller 单文件桌面程序，已按最新源码重新打包，内含 `prototype/` 全部文件） |
+| 标准安装包 | 运行 `installer/BombDefuse-Installer.exe`（真正的安装程序：选目录、建快捷方式、可卸载） |
+
+## Windows 安装包
+
+仓库提供两种可执行文件，游戏内容相同（都把 `prototype/` 打包进 PyInstaller 单文件桌面程序），区别在分发方式：
+
+| 文件 | 类型 | 说明 |
+| --- | --- | --- |
+| `BombDefuse-Setup.exe` | 单文件便携版（约 16 MB） | PyInstaller 单文件桌面程序。双击直接运行游戏，**不安装、不创建快捷方式、不写注册表**；文件名里的 Setup 是历史命名，容易误解 |
+| `installer/BombDefuse-Installer.exe` | 标准 Windows 安装包（约 17 MB） | Inno Setup 6 制作的安装程序，内部打包的就是上面的单文件版，安装后改名为 `BombDefuse.exe` |
+
+标准安装包的行为：
+
+- 双击运行，可在中文 / 英文界面中选择语言和安装目录；默认安装到当前用户目录
+  `%LOCALAPPDATA%\Programs\BombDefuse`，无需管理员权限。
+- 自动创建桌面快捷方式「Bomb Defuse」、开始菜单项「Bomb Defuse」和「Uninstall Bomb Defuse」。
+- 注册卸载项，可在 Windows「设置 → 应用 → 已安装的应用」或「控制面板 → 程序和功能」中找到
+  「Bomb Defuse」并卸载；卸载会移除程序文件、快捷方式和注册表项。
+- 运行安装后的 `BombDefuse.exe` 会打开标题为「Bomb Defuse Prototype」的游戏窗口。
+- 静默安装 / 卸载（可用于脚本或测试）：
+
+```powershell
+installer\BombDefuse-Installer.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="C:\Temp\BombDefuse"
+# 卸载：运行安装目录下的 unins000.exe
+"%LOCALAPPDATA%\Programs\BombDefuse\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+```
+
+安装包脚本是 `installer/bomb-defuse.iss`，配套 `installer/app.ico`（安装程序与快捷方式图标）和
+`installer/languages/ChineseSimplified.isl`（简体中文界面翻译，取自 Inno Setup 官方仓库 6.7.3 版本）。
+更新根目录的 `BombDefuse-Setup.exe` 后，用 Inno Setup 6 重新生成安装包：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\build.ps1
+# 或直接执行 ISCC.exe installer\bomb-defuse.iss，输出 installer\BombDefuse-Installer.exe
+```
+
+安装包目前未做代码签名，Windows SmartScreen 可能提示未知发布者。
 
 ## 联机对战
 
@@ -144,7 +182,13 @@ docs/p1b-combat.png      P1-b 战斗 HUD 与小地图截图
 docs/p1b-result.png      P1-b 终场结算界面截图
 分析游戏玩法.md           对参考游戏《降维打击》的玩法拆解
 规划当前任务.md           开发任务记录
-BombDefuse-Setup.exe     单文件桌面安装包（已按最新源码重新打包）
+BombDefuse-Setup.exe     单文件便携版桌面程序（直接运行，无需安装）
+installer/
+  bomb-defuse.iss        Inno Setup 6 安装包脚本
+  build.ps1              调用 ISCC.exe 编译安装包的脚本
+  app.ico                安装程序与快捷方式图标
+  languages/ChineseSimplified.isl  简体中文安装界面翻译
+  BombDefuse-Installer.exe  标准 Windows 安装包（编译产物，已提交）
 ```
 
 ## 数值配置
