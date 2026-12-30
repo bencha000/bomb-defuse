@@ -23,7 +23,8 @@
     color: var(--text);
     font-family: "Cascadia Mono", "Consolas", "PingFang SC", monospace;
   }
-  canvas { display: block; width: 100vw; height: 100vh; cursor: none; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  canvas.aiming { cursor: none; }
   .panel {
     position: fixed;
     background: var(--panel);
@@ -36,23 +37,34 @@
   }
   #hud, #objective { left: 50%; transform: translateX(-50%); text-align: center; }
   #hud {
-    top: 12px; padding: 9px 0; display: grid; grid-template-columns: 1fr 1.3fr 1fr;
-    align-items: center; width: min(580px, 97vw); font-variant-numeric: tabular-nums;
+    top: 12px; padding: 9px 0; display: grid; grid-template-columns: 1fr 2.4fr 1fr;
+    align-items: center; width: min(430px, 97vw); font-variant-numeric: tabular-nums;
     background: rgba(12, 15, 23, 0.9); box-shadow: 0 4px 16px #0004;
   }
   #hud small { display: block; font: 600 12px/17px "Microsoft YaHei", sans-serif; color: #bec6d5; }
-  #vitals, #scores { display: flex; align-items: center; justify-content: space-evenly; }
-  #vitals b, #hud-ammo, #scores strong { font-size: 23px; line-height: 26px; }
-  #hp { color: var(--brand); }
+  #scores { display: flex; align-items: center; justify-content: space-evenly; }
+  #hud b, #scores strong { font-size: 23px; line-height: 26px; }
   #armor, #defense { color: #78c7ff; }
-  #attack, #money, #balance, #buy-clock, #hud #reload-label { color: #ffc65c; }
+  #attack, #money, #balance, #buy-clock, #reload-label { color: #ffc65c; }
   #scores { border-inline: 1px solid #ffffff26; }
   #scores .mine small { color: inherit; }
   #scores .mine small::after { content: ' · 我'; }
   #scores > div { min-width: 52px; }
-  #clock { display: block; font-size: 28px; line-height: 28px; }
+  #hud #clock { display: block; font-size: 28px; line-height: 28px; }
   #hud .urgent, #hud .urgent small, #hud-ammo.empty { color: #ff8066; }
-  #reserve { color: #bac2d2; font-size: 17px; }
+  #weapon-row:not([hidden]) {
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    padding-bottom: 5px; margin-bottom: 5px; border-bottom: 1px solid var(--line);
+  }
+  #magazine {
+    width: min(168px, 32vw); height: 12px; padding: 2px; border-radius: 99px;
+    background: #090b11; border: 1px solid #ffffff73;
+  }
+  #magazine i { display: block; height: 100%; border-radius: inherit; background: white; }
+  #magazine.empty { border-color: #ff8066; background: #591f25; }
+  #hud-ammo { font-size: 18px; color: white; }
+  #reserve { color: #bac2d2; font-size: 14px; }
+  #lock-hint { color: #bac2d2; font-size: 12px; margin-top: 4px; }
   #reload-ring {
     position: fixed; width: 40px; height: 40px; transform: translate(-50%, -50%);
     pointer-events: none; border-radius: 50%;
@@ -118,6 +130,20 @@
   }
   .actions button:first-child { background: var(--brand); color: #082c1c; font-weight: bold; border-color: transparent; }
   .actions button:hover, #return-menu:hover, #lobby input:focus { border-color: var(--brand); }
+  #pause {
+    color: var(--text); background: #14161f; border: 1px solid var(--line);
+    width: min(400px, 92vw); padding: 26px; border-radius: 16px;
+    box-shadow: 0 24px 80px #0008; text-align: center; font: inherit;
+  }
+  #pause::backdrop { background: #06080dbf; backdrop-filter: blur(4px); }
+  #pause h1 { margin: 0; font-size: 28px; }
+  #pause-note { color: #ffc65c; font-size: 14px; margin: 8px 0 0; }
+  #pause label { display: flex; justify-content: space-between; margin: 24px 0 8px; font-size: 14px; }
+  #pause input { margin: 0; accent-color: var(--brand); cursor: pointer; }
+  #volume { width: 100%; }
+  #pause #lock-option { margin-top: 16px; cursor: pointer; }
+  #pause .actions { flex-direction: column; gap: 9px; }
+  #pause #quit { color: #ff9688; }
   #lobby .card { width: min(470px, 92vw); }
   #lobby h1 { font-size: 30px; margin-bottom: 12px; }
   #lobby label { display: block; text-align: left; font-size: 13px; margin: 14px 0; }
@@ -178,8 +204,7 @@
     .menu-keys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 620px) {
-    #hud { grid-template-columns: 1fr 1.5fr 1fr; }
-    #vitals b, #hud-ammo, #scores strong, #clock { font-size: 18px; }
+    #hud b, #scores strong, #hud #clock { font-size: 18px; }
     #scores > div { min-width: 0; }
     #hud small, #reserve { font-size: 11px; }
     #scores .mine small::after { content: '·我'; }
@@ -191,24 +216,24 @@
 <canvas id="game"></canvas>
 
 <div id="hud" class="panel">
-  <div id="vitals">
-    <div><small>生命</small><b id="hp"></b></div>
-    <div><small>护甲</small><b id="armor"></b></div>
-  </div>
+  <div><small>生命</small><b id="hp"></b></div>
   <div id="scores">
     <div id="attack"><small>进攻</small><strong></strong></div>
     <div id="timer"><small id="phase"></small><b id="clock"></b></div>
     <div id="defense"><small>防守</small><strong></strong></div>
   </div>
-  <div>
-    <small><span id="hud-weapon"></span> <span id="reload-label"></span></small>
-    <b id="hud-ammo"></b><b id="reserve"></b>
-  </div>
+  <div><small>护甲</small><b id="armor"></b></div>
 </div>
 <div id="reload-ring" hidden role="progressbar" aria-label="换弹进度"></div>
 <div id="objective" class="panel">
+  <div id="weapon-row">
+    <span><span id="hud-weapon"></span> <span id="reload-label"></span></span>
+    <div id="magazine" role="meter" aria-label="当前弹匣" aria-valuemin="0"><i></i></div>
+    <span><b id="hud-ammo"></b><b id="reserve"></b></span>
+  </div>
   <b id="money"></b><span id="hint"></span>
   <progress id="progress" hidden></progress>
+  <div id="lock-hint" hidden>点击画面锁定鼠标</div>
 </div>
 
 <div id="banner" hidden>
@@ -226,6 +251,20 @@
   <p id="purchase-info"></p>
   <button type="button" id="close-shop">B　关闭商店</button>
 </section>
+
+<dialog id="pause" aria-labelledby="pause-title">
+  <h1 id="pause-title">游戏暂停</h1>
+  <p id="pause-note" hidden>联机对局仍在进行，仅暂停本地操作</p>
+  <label for="volume">主音量 <output id="volume-value" for="volume"></output></label>
+  <input type="range" id="volume" min="0" max="100">
+  <label id="lock-option">锁定鼠标<input id="lock-enabled" type="checkbox" checked></label>
+  <div class="actions">
+    <button id="resume" autofocus>继续游戏　<kbd>Esc</kbd></button>
+    <button id="mute"><span>静音</span>　<kbd>M</kbd></button>
+    <button id="leave" hidden>返回主菜单</button>
+    <button id="quit">退出游戏</button>
+  </div>
+</dialog>
 
 <section id="menu" class="overlay" aria-label="开始菜单">
   <div class="card">
@@ -247,6 +286,8 @@
       <span><kbd>B</kbd> 准备时开关商店</span>
       <span><kbd>M</kbd> 静音</span>
       <span><kbd>[</kbd><kbd>]</kbd> 调节音量</span>
+      <span><kbd>Esc</kbd> 菜单 / 继续游戏</span>
+      <span><kbd>点击画面</kbd> 锁定鼠标</span>
     </div>
     <div class="actions">
       <button id="solo">单机打 AI　<kbd>Enter</kbd></button>

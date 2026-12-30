@@ -17,7 +17,7 @@ def main():
 
     html_path = resource_path(os.path.join("prototype", "index.html"))
     url = "file:///" + html_path.replace("\\", "/")
-    webview.create_window(
+    window = webview.create_window(
         title="Bomb Defuse Prototype",
         url=url,
         width=1280,
@@ -26,6 +26,11 @@ def main():
         resizable=True,
         text_select=False,
     )
+
+    def quit_game():
+        window.destroy()
+
+    window.expose(quit_game)
     webview.start()
 
 

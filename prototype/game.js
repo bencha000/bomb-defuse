@@ -8,7 +8,7 @@
   }
   const SFX = window.SFX || {
     unlock() {}, play() {}, getState: () => ({ volume: 0, muted: true }),
-    toggleMute() {}, changeVolume() {}, onChange() {}
+    toggleMute() {}, setMuted() {}, setVolume() {}, changeVolume() {}, onChange() {}
   };
 
   // ---------------------------------------------------------------- canvas
@@ -59,15 +59,89 @@
   // ---------------------------------------------------------------- input
   const keys = new Set();
   const mouse = { x: viewW / 2, y: viewH / 2, held: false, clicked: false };
+  let pausedAt = 0;
+  let lockActive = false;
+  let lockRequested = false;
+  let lockPending = false;
+  let rawMotion = true;
+  const aiming = () => !el.pause.open && el.shop.hidden && !player.dead &&
+    (round.phase === 'buy' || round.phase === 'combat');
+
+  function moveCursor(x, y) {
+    mouse.x = clamp(x, 0, viewW);
+    mouse.y = clamp(y, 0, viewH);
+  }
+  window.addEventListener('resize', () => moveCursor(mouse.x, mouse.y));
+
+  async function requestLock() {
+    if (!aiming() || !el.lockEnabled.checked || lockPending || !canvas.requestPointerLock || document.pointerLockElement) return;
+    lockRequested = true;
+    lockPending = true;
+    try {
+      // 优先读取设备原始位移，避免系统加速或指针回中对瞄准的影响。
+      // 旧 WebView 返回 void，由 pointerlockchange / pointerlockerror 结束请求。
+      if (rawMotion) await canvas.requestPointerLock({ unadjustedMovement: true });
+      else await canvas.requestPointerLock();
+    } catch (error) {
+      lockPending = false;
+      if (rawMotion && error?.name === 'NotSupportedError') {
+        rawMotion = false;
+        requestLock();
+      }
+    }
+  }
+
+  function releaseLock() {
+    lockActive = false;
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+  }
+
+  document.addEventListener('pointerlockerror', () => { lockPending = false; });
+  document.addEventListener('pointerlockchange', () => {
+    lockPending = false;
+    if (document.pointerLockElement === canvas) {
+      if (!aiming() || !el.lockEnabled.checked) return releaseLock();
+      lockActive = true;
+    } else if (lockActive) {
+      // 浏览器可能吞掉 Esc 的 keydown。只在非主动解锁时打开菜单。
+      lockActive = false;
+      if (aiming()) openPause();
+    }
+  });
 
   function clearInput() {
     keys.clear();
     mouse.held = mouse.clicked = false;
   }
 
+  function openPause() {
+    if (el.pause.open || round.phase === 'menu' || round.phase === 'finished') return;
+    pausedAt = performance.now();
+    clearInput();
+    if (!local && round.phase === 'combat') sendInput();
+    el.shop.hidden = true;
+    releaseLock();
+    el.pauseTitle.textContent = local ? '游戏暂停' : '对局菜单';
+    el.pauseNote.hidden = !!local;
+    el.leave.hidden = !window.pywebview?.api?.quit_game;
+    el.quit.textContent = el.leave.hidden ? '退出游戏 · 返回主菜单' : '退出游戏';
+    el.pause.showModal();
+  }
+
+  function resume() {
+    if (!el.pause.open) return;
+    if (local) {
+      // 整条单机时间轴扣除暂停时长，换弹、读条、AI 和回合共用同一个时钟。
+      last = performance.now();
+      offset -= last - pausedAt;
+    }
+    el.pause.close();
+    requestLock();
+  }
+
   function command(msg) {
     if (!local) return lobby.send(msg);
-    local.command(0, msg, performance.now());
+    local.command(0, msg, performance.now() + offset);
     applyState(local.view(0));
     if (!el.shop.hidden) updateShop();
   }
@@ -79,7 +153,9 @@
 
   function toggleShop() {
     el.shop.hidden = !el.shop.hidden;
-    if (!el.shop.hidden) updateShop();
+    if (el.shop.hidden) return requestLock();
+    releaseLock();
+    updateShop();
   }
 
   function buyItem(index) {
@@ -87,12 +163,17 @@
   }
 
   window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && e.repeat) e.preventDefault();
     if (e.repeat || e.altKey || e.metaKey) return;
     if (lobby.visible) {
       if (e.code === 'Escape') lobby.disconnect();
       return;
     }
-    if (e.code === 'Escape' && !local) return lobby.disconnect();
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      if (round.phase === 'finished') return lobby.disconnect();
+      return el.pause.open ? resume() : openPause();
+    }
     if (e.target instanceof HTMLButtonElement && ['Enter', 'Space'].includes(e.code)) return;
     const now = performance.now() + offset;
     // 全局音频控制：任何界面阶段都可用
@@ -111,6 +192,7 @@
       SFX.play('uiClick');
       return;
     }
+    if (el.pause.open) return;
     if (round.phase === 'menu') {
       if (e.code === 'KeyF') {
         menuSide = menuSide === 'attack' ? 'defense' : 'attack';
@@ -152,21 +234,31 @@
   });
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code);
-    if (e.code === 'KeyE' && round.action) sendInput();
+    if (!el.pause.open && e.code === 'KeyE' && round.action) sendInput();
   });
   window.addEventListener('blur', () => {
     clearInput();
-    if (round.phase === 'combat') sendInput();
+    if (!el.pause.open && round.phase === 'combat') sendInput();
   });
 
   window.addEventListener('mousemove', (e) => {
-    mouse.x = e.clientX;
-    mouse.y = e.clientY;
+    if (!aiming() || lockPending) return;
+    // 解锁事件与 pointerLockElement 的变化可能分属不同任务，期间不能写入 (0, 0)。
+    if (lockActive !== (document.pointerLockElement === canvas)) return;
+    if (!lockActive) return moveCursor(e.clientX, e.clientY);
+    const { movementX: dx, movementY: dy } = e;
+    // 单个回中事件可带来半屏甚至整屏的假位移。整对丢弃，避免夹到左上角。
+    const limit = Math.max(128, Math.min(viewW, viewH) * 0.3);
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.max(Math.abs(dx), Math.abs(dy)) > limit) return;
+    moveCursor(mouse.x + dx, mouse.y + dy);
   });
   canvas.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || round.phase !== 'combat' || player.dead || round.action) return;
-    mouse.x = e.clientX;
-    mouse.y = e.clientY;
+    if (e.button !== 0 || !aiming()) return;
+    if (!lockActive && !lockPending && document.pointerLockElement !== canvas) {
+      moveCursor(e.clientX, e.clientY);
+      requestLock();
+    }
+    if (round.phase !== 'combat' || round.action) return;
     mouse.held = true;
     mouse.clicked = true;
     e.preventDefault();
@@ -177,6 +269,9 @@
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   function startMatch(now, opts = {}) {
+    el.pause.close();
+    releaseLock();
+    lockRequested = false;
     local = createGame({ now, ...opts });
     offset = 0;
     round = null;
@@ -206,7 +301,14 @@
       document.getElementById('result-tip').textContent = local ? '或按 Enter / 空格 重新开始' : '双方确认后开始新一局';
     }
     if (previous?.phase !== round.phase || player.dead) clearInput();
-    if (round.phase !== 'buy') el.shop.hidden = true;
+    const autoClose = round.phase !== 'buy' && !el.shop.hidden;
+    if (autoClose) el.shop.hidden = true;
+    if (round.phase === 'finished') el.pause.close();
+    if (!aiming()) {
+      if (lockActive) releaseLock();
+    } else if (autoClose || (lockRequested && previous?.phase === 'result' && round.phase === 'buy')) {
+      requestLock();
+    }
     if (!local && !el.shop.hidden) updateShop();
     if (round.action) mouse.held = mouse.clicked = false;
     for (const event of state.events) feedback(event);
@@ -393,36 +495,66 @@
     ctx.fillText('C4', p.x, p.y - radius);
   }
 
+  function healthColor(ratio) {
+    // 两段线性插值，半血时为黄色。
+    const low = ratio < 0.5;
+    const start = low ? [255, 63, 66] : [255, 220, 65];
+    const end = low ? [255, 220, 65] : [50, 240, 140];
+    const t = low ? ratio * 2 : ratio * 2 - 1;
+    return `rgb(${start.map((v, i) => Math.round(v + (end[i] - v) * t)).join(',')})`;
+  }
+
+  function drawActor(actor, p, r) {
+    const self = actor === player;
+    const color = self ? '#58f4b0' : '#ff7066';
+    const ratio = clamp(actor.hp / MAX_HP, 0, 1);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    if (actor.dead) ctx.globalAlpha = 0.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = self ? '#10382f' : '#722929';
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    if (actor.dead) {
+      ctx.beginPath();
+      ctx.moveTo(-r / 2, -r / 2);
+      ctx.lineTo(r / 2, r / 2);
+      ctx.moveTo(-r / 2, r / 2);
+      ctx.lineTo(r / 2, -r / 2);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    // 血环固定从正上方开始，朝向变化只旋转枪管。
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.69, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
+    ctx.lineWidth = r * 0.23;
+    ctx.strokeStyle = healthColor(ratio);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, r * ai.headRadiusRatio, 0, Math.PI * 2);
+    ctx.fillStyle = self ? '#d4ffec' : '#ffb19c';
+    ctx.fill();
+    ctx.rotate(actor.aim);
+    ctx.beginPath();
+    ctx.moveTo(r, 0);
+    ctx.lineTo(r * (self ? 2.2 : 1.8), 0);
+    ctx.strokeStyle = actor.muzzleFlash > 0 ? '#ffe184' : color;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawTargets() {
     for (const t of targets) {
-      if (t.dead) continue;
       const p = worldToScreen(t.x, t.y);
       const r = t.r * cam.scale;
-
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(232, 70, 58, 0.85)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.x + Math.cos(t.aim) * r * 1.8, p.y + Math.sin(t.aim) * r * 1.8);
-      ctx.strokeStyle = t.muzzleFlash > 0 ? '#ffe184' : '#661b19';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r * ai.headRadiusRatio, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffb19c';
-      ctx.fill();
+      drawActor(t, p, r);
+      if (t.dead) continue;
       const barW = 34;
-      const ratio = Math.max(0, t.hp / MAX_HP);
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fillRect(p.x - barW / 2, p.y - r - 12, barW, 4);
-      ctx.fillStyle = ratio > 0.5 ? '#32f08c' : ratio > 0.25 ? '#efaa17' : '#e8463a';
-      ctx.fillRect(p.x - barW / 2, p.y - r - 12, barW * ratio, 4);
       if (t.armorLeft > 0) {
         ctx.fillStyle = '#78c7ff';
         ctx.fillRect(p.x - barW / 2, p.y - r - 7, barW * t.armorLeft / t.armor.armorValue, 2);
@@ -437,9 +569,9 @@
   }
 
   function drawPlayer(now) {
-    if (player.dead) return;
     const p = worldToScreen(player.x, player.y);
     const r = player.r * cam.scale;
+    if (player.dead) return drawActor(player, p, r);
     if (now - player.lastHitAt < 180) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, r + 5, 0, Math.PI * 2);
@@ -465,19 +597,7 @@
       ctx.stroke();
     }
 
-    // 本体
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-    ctx.fillStyle = '#32f08c';
-    ctx.fill();
-
-    // 朝向
-    ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
-    ctx.lineTo(p.x + Math.cos(player.aim) * r * 2.2, p.y + Math.sin(player.aim) * r * 2.2);
-    ctx.strokeStyle = '#0a3a22';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
+    drawActor(player, p, r);
 
     // 枪口火光
     if (player.muzzleFlash > 0) {
@@ -762,6 +882,10 @@
     hint: document.getElementById('hint'),
     progress: document.getElementById('progress'),
     weapon: document.getElementById('hud-weapon'),
+    weaponRow: document.getElementById('weapon-row'),
+    magazine: document.getElementById('magazine'),
+    lockHint: document.getElementById('lock-hint'),
+    lockEnabled: document.getElementById('lock-enabled'),
     ammo: document.getElementById('hud-ammo'),
     reserve: document.getElementById('reserve'),
     reloadLabel: document.getElementById('reload-label'),
@@ -774,6 +898,14 @@
     menuSide: document.getElementById('menu-side'),
     menuDiff: document.getElementById('menu-diff'),
     menuAudio: document.getElementById('menu-audio-state'),
+    pause: document.getElementById('pause'),
+    pauseTitle: document.getElementById('pause-title'),
+    pauseNote: document.getElementById('pause-note'),
+    volume: document.getElementById('volume'),
+    volumeValue: document.getElementById('volume-value'),
+    mute: document.getElementById('mute'),
+    leave: document.getElementById('leave'),
+    quit: document.getElementById('quit'),
     resultScreen: document.getElementById('result-screen'),
     rsTitle: document.getElementById('rs-title'),
     rsSubtitle: document.getElementById('rs-subtitle'),
@@ -789,7 +921,10 @@
   function refreshAudioUi() {
     const state = SFX.getState();
     const label = state.muted ? '静音' : `${Math.round(state.volume * 100)}%`;
-    if (el.menuAudio) el.menuAudio.textContent = label;
+    el.menuAudio.textContent = label;
+    el.volume.value = Math.round(state.volume * 100);
+    el.volumeValue.textContent = label;
+    el.mute.firstElementChild.textContent = state.muted ? '取消静音' : '静音';
   }
 
   function refreshMenu() {
@@ -839,6 +974,26 @@
   }
 
   function setupUi() {
+    if (!canvas.requestPointerLock) {
+      el.lockEnabled.disabled = true;
+      el.lockEnabled.checked = false;
+    }
+    el.pause.addEventListener('cancel', e => {
+      e.preventDefault();
+      resume();
+    });
+    document.getElementById('resume').addEventListener('click', resume);
+    el.volume.addEventListener('input', () => {
+      SFX.setVolume(el.volume.valueAsNumber / 100);
+      SFX.setMuted(false);
+    });
+    el.volume.addEventListener('change', () => SFX.play('uiClick'));
+    el.mute.addEventListener('click', () => SFX.toggleMute());
+    el.leave.addEventListener('click', lobby.disconnect);
+    el.quit.addEventListener('click', async () => {
+      lobby.disconnect();
+      try { await window.pywebview?.api?.quit_game?.(); } catch { /* 已返回主菜单 */ }
+    });
     el.restartBtn.addEventListener('click', () => {
       SFX.play('uiClick');
       restart();
@@ -882,7 +1037,7 @@
     el.phase.textContent = phases[round.phase];
     el.timer.classList.toggle('urgent', seconds <= (buying ? 3 : 10) && (buying || round.phase === 'combat'));
     el.hp.textContent = Math.max(0, Math.ceil(player.hp));
-    el.hp.classList.toggle('urgent', player.hp <= 35);
+    el.hp.style.color = healthColor(clamp(player.hp / MAX_HP, 0, 1));
     el.armor.textContent = Math.ceil(player.armorLeft);
     el.money.hidden = !buying;
     el.objective.hidden = finished || round.phase === 'result' || !el.shop.hidden;
@@ -925,6 +1080,14 @@
   function updateWeaponHud(now) {
     const w = weapon();
     const st = player.ammo;
+    el.weaponRow.hidden = player.dead;
+    el.magazine.hidden = !w;
+    if (w) {
+      el.magazine.firstElementChild.style.width = 100 * st.ammo / w.mag + '%';
+      el.magazine.classList.toggle('empty', !st.ammo);
+      el.magazine.setAttribute('aria-valuemax', w.mag);
+      el.magazine.setAttribute('aria-valuenow', st.ammo);
+    }
     el.weapon.textContent = w?.name || melee.name;
     el.ammo.textContent = w ? st.ammo : now < player.nextPunchAt ? '冷却' : '就绪';
     el.ammo.classList.toggle('empty', st?.ammo === 0);
@@ -1006,7 +1169,7 @@
   function sendInput() {
     const input = { type: 'input', keys: [...keys], aim: aimAtMouse(player),
       held: mouse.held, clicked: mouse.clicked };
-    if (local) local.command(0, input, performance.now());
+    if (local) local.command(0, input, performance.now() + offset);
     else lobby.send(input);
     mouse.clicked = false;
   }
@@ -1018,12 +1181,15 @@
   }, showMenu);
 
   function frame(now) {
+    requestAnimationFrame(frame);
+    if (local && el.pause.open) return;
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
-    if (round.phase === 'combat' && !player.dead && (local || now >= nextInput)) {
+    if (!el.pause.open && round.phase === 'combat' && !player.dead && (local || now >= nextInput)) {
       sendInput();
       nextInput = now + 1000 / CFG.netcode.clientInputHz;
     }
+    now += offset;
     if (local && round.phase !== 'menu') {
       local.step(now, dt, actor => {
         updateCamera(actor);
@@ -1031,7 +1197,6 @@
       });
       applyState(local.view(0));
     }
-    now += offset;
     updateCamera(player);
     updateFeedback(now, dt);
 
@@ -1050,11 +1215,13 @@
     drawHurtOverlay();
     drawHitMarker();
     if (round.phase !== 'menu') drawMinimap(now);
-    if (el.shop.hidden && !player.dead && round.phase !== 'menu') drawCrosshair();
+    const showAim = aiming();
+    canvas.classList.toggle('aiming', showAim);
+    el.lockHint.hidden = !showAim || !el.lockEnabled.checked || !canvas.requestPointerLock || lockActive;
+    if (showAim) drawCrosshair();
 
     updateMatchHud(now);
     updateWeaponHud(now);
-    requestAnimationFrame(frame);
   }
 
   setupUi();

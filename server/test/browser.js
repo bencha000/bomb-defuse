@@ -1,4 +1,4 @@
-// 先在 127.0.0.1:8080 启动服务器。测试只观察 WebSocket 回包，用键鼠操作游戏。
+// 先在 127.0.0.1:8080 启动服务器。用键鼠操作游戏，观察 WebSocket 回包和页面。
 'use strict';
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
@@ -49,6 +49,8 @@ async function buy(page, digit) {
 async function pvp(browser) {
   const a = await open(browser, file);
   const b = await open(browser, 'http://127.0.0.1:8080/');
+  // B 用绝对坐标瞄准，覆盖不支持锁定的浏览器。A 和单机使用真实指针锁定。
+  await b.evaluate(() => { document.querySelector('#game').requestPointerLock = undefined; });
   const both = [a, b];
   for (const p of both) await p.click('#online');
   assert.equal(await a.inputValue('#server-url'), 'ws://47.100.30.243:8080');
@@ -81,7 +83,15 @@ async function pvp(browser) {
     if (i === 1) {
       assert.equal(a.state.match.money, 150);
       assert.equal(b.state.player.armorLeft, 50);
+      await b.keyboard.press('Escape');
+      await b.waitForSelector('#pause-note');
+      await b.keyboard.down('s');
       await pistolReload(a);
+      assert.equal(b.state.player.y, 4.5);
+      assert.equal(b.state.targets[0].dead, false);
+      await b.keyboard.up('s');
+      await b.keyboard.press('Escape');
+      await b.locator('#pause').waitFor({ state: 'hidden' });
       await move(a, 'w', 'y', 11);
       await move(a, 'd', 'x', 16);
       await a.getByText(/按住 E 安放/).waitFor();
@@ -126,6 +136,8 @@ async function pvp(browser) {
   await b.click('#restart-btn');
   await wait(() => both.every(p => p.state.round.phase === 'buy' && p.state.match.defense === 0), 'rematch');
   await b.keyboard.press('Escape');
+  await b.getByText(/联机对局仍在进行/).waitFor();
+  await b.click('#quit');
   await a.getByText(/对手已离开/).waitFor();
   await a.click('#back');
   for (const p of both) {
@@ -138,17 +150,35 @@ async function pvp(browser) {
 async function pistolReload(page) {
   await page.mouse.click(570, 420);
   await page.waitForFunction(() => document.querySelector('#hud-ammo').textContent === '11');
+  const magazine = page.locator('#magazine');
+  assert.equal(await magazine.getAttribute('aria-valuenow'), '11');
+  assert.equal(await magazine.getAttribute('aria-valuemax'), '12');
   await page.keyboard.press('r');
   const ring = page.locator('#reload-ring');
   await ring.waitFor();
   assert.equal(await page.textContent('#reload-label'), '换弹中');
   const initial = Number(await ring.getAttribute('aria-valuenow'));
+  if (await page.evaluate(() => !!document.pointerLockElement)) {
+    const cursor = () => ring.evaluate(el => [parseFloat(el.style.left), parseFloat(el.style.top)]);
+    const motion = (dx, dy) => page.evaluate(([movementX, movementY]) => {
+      document.pointerLockElement.dispatchEvent(new MouseEvent('mousemove', {
+        bubbles: true, clientX: 0, clientY: 0, movementX, movementY
+      }));
+    }, [dx, dy]);
+    const [x, y] = await cursor();
+    await motion(-1280, -800);
+    await motion(-640, -400);
+    await motion(12, -9);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.deepEqual(await cursor(), [x + 12, y - 9], '锁定时忽略回中跳变，正常相对位移只累加一次');
+  }
   await delay(900);
   const middle = Number(await ring.getAttribute('aria-valuenow'));
   assert.ok(initial < 25 && middle > 30 && middle < 90);
   await ring.waitFor({ state: 'hidden' });
   assert.equal(await page.textContent('#hud-ammo'), '12');
   assert.equal(await page.textContent('#reserve'), ' / 35');
+  assert.equal(await magazine.getAttribute('aria-valuenow'), '12');
   console.log('pistol reload', initial, middle, 'done');
 }
 
@@ -158,11 +188,38 @@ async function idleSolo(browser) {
   await page.getByText('准备', { exact: true }).waitFor();
   assert.equal(await page.textContent('#clock'), '00:07');
   assert.equal(await page.textContent('#money'), '$800');
+  await page.mouse.click(510, 410);
+  await page.waitForFunction(() => document.pointerLockElement?.id === 'game' &&
+    document.querySelector('#lock-hint').hidden);
+  // 模拟浏览器吞掉 Esc 后只发出解锁事件。
+  await page.evaluate(() => document.exitPointerLock());
+  await page.waitForSelector('#pause');
+  await page.keyboard.press('0');
+  await page.keyboard.press('m');
+  assert.equal(await page.textContent('#volume-value'), '静音');
+  await page.focus('#volume');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.textContent('#volume-value'), '69%');
+  await delay(1150);
+  assert.equal(await page.textContent('#clock'), '00:07');
+  await page.click('#resume');
+  await page.locator('#pause').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.pointerLockElement?.id === 'game');
+  assert.equal(await page.textContent('#hud-weapon'), '手枪');
   await page.getByText('战斗', { exact: true }).waitFor({ timeout: 12000 });
   assert.equal(await page.textContent('#clock'), '01:30');
   assert.equal(await page.isVisible('#money'), false);
   assert.equal(await page.locator('#killfeed, #help, #ttk, #hud-speed, #hud-fps, #network').count(), 0);
   await pistolReload(page);
+  await page.keyboard.press('Escape');
+  await page.uncheck('#lock-enabled');
+  await page.click('#resume');
+  await page.mouse.click(610, 380);
+  await page.waitForFunction(() => document.querySelector('#hud-ammo').textContent === '11');
+  assert.equal(await page.evaluate(() => !!document.pointerLockElement), false);
+  await page.keyboard.press('Escape');
+  await page.click('#quit');
+  await page.waitForSelector('#menu');
   await page.close();
 }
 
