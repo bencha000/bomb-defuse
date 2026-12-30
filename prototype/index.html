@@ -67,14 +67,193 @@
     color: var(--muted);
     text-align: right;
   }
-  #ttk b { color: var(--brand); font-size: 15px; }
+  #ttk b { color: var(--brand); font-size: 13px; white-space: pre-line; }
+  #match, #objective { left: 50%; transform: translateX(-50%); text-align: center; }
+  #match { top: 14px; min-width: 308px; }
+  #scores { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  #scores strong { font-size: 20px; }
+  #attack { color: #ffc65c; }
+  #defense { color: #78c7ff; }
+  #clock { font-size: 26px; font-variant-numeric: tabular-nums; }
+  #phase { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  #objective { bottom: 18px; font-size: 14px; line-height: 1.7; min-width: 300px; }
+  #hint { color: var(--brand); }
+  #progress { display: block; accent-color: var(--brand); width: 100%; height: 8px; }
+  #progress[hidden] { display: none; }
+  #hud #money, #balance { color: var(--warn); }
+  #shop {
+    inset: 0; margin: auto; width: min(500px, 94vw); height: fit-content;
+    max-height: 95vh; overflow: auto; pointer-events: auto;
+    padding: 22px; background: #171a23; box-shadow: 0 0 0 100vmax #05070c99;
+  }
+  #shop header, #shop button { display: flex; align-items: center; justify-content: space-between; }
+  #shop header { font-size: 20px; padding-bottom: 10px; }
+  #shop button {
+    width: 100%; padding: 10px 14px; margin: 5px 0; cursor: pointer;
+    color: var(--text); background: #222735; border: 1px solid var(--line);
+    border-radius: 6px; font: inherit; font-size: 14px;
+  }
+  #shop button:enabled:hover, #shop button:focus-visible { border-color: var(--brand); }
+  #shop button:disabled { color: var(--muted); cursor: default; }
+  #shop button.equipped { color: var(--brand); }
+  #shop p { font-size: 12px; color: #b2b8c9; margin: 12px 0 6px; }
+  #shop #ready { justify-content: center; background: var(--brand); color: #082c1c; font-weight: bold; }
+  #killfeed {
+    position: fixed; top: 130px; right: 14px;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+    pointer-events: none; user-select: none; font-size: 12px;
+  }
+  #killfeed[hidden] { display: none; }
+  .kf {
+    display: flex; align-items: center; gap: 7px; white-space: nowrap;
+    padding: 5px 10px; border-radius: 6px;
+    background: rgba(18, 20, 28, 0.9); border: 1px solid var(--line);
+    border-left: 3px solid var(--brand);
+    animation: kf-life 4.6s ease-out forwards;
+  }
+  .kf.death { border-left-color: #e8463a; }
+  .kf.system { border-left-color: var(--warn); color: #ffd68a; }
+  .kf .kf-k { color: var(--brand); font-weight: 600; }
+  .kf.death .kf-k { color: #ff8066; }
+  .kf .kf-w { color: var(--muted); }
+  .kf .kf-v { color: var(--text); }
+  .kf.death .kf-v { color: #ff8066; font-weight: 600; }
+  .kf .kf-tag { font-size: 11px; padding: 1px 5px; border-radius: 4px; }
+  .kf .kf-tag.head { color: #ffc65c; background: rgba(239, 170, 23, 0.16); }
+  .kf .kf-tag.reward { color: var(--brand); background: rgba(50, 240, 140, 0.12); }
+  @keyframes kf-life {
+    0% { opacity: 0; transform: translateX(14px); }
+    6% { opacity: 1; transform: none; }
+    85% { opacity: 1; transform: none; }
+    100% { opacity: 0; transform: translateY(-4px); }
+  }
+  #c4-alert {
+    position: fixed; top: 104px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 16px; border-radius: 8px;
+    background: rgba(239, 170, 23, 0.16); border: 1px solid rgba(239, 170, 23, 0.8);
+    color: #ffcf6b; font-size: 13px; font-weight: 600; letter-spacing: 0.5px;
+    pointer-events: none; user-select: none; white-space: nowrap;
+    animation: c4-pulse 1s ease-in-out infinite;
+  }
+  #c4-alert[hidden] { display: none; }
+  #c4-alert i {
+    width: 8px; height: 8px; border-radius: 50%; background: #ff8a4d;
+    box-shadow: 0 0 10px #ff8a4d;
+  }
+  #c4-alert.urgent {
+    background: rgba(232, 70, 58, 0.24); border-color: #ff6b5a; color: #ff9b8d;
+    animation-duration: 0.45s;
+  }
+  #c4-alert.urgent i { background: #ff5a4a; box-shadow: 0 0 12px #ff5a4a; }
+  @keyframes c4-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(239, 170, 23, 0); }
+    50% { box-shadow: 0 0 18px 2px rgba(239, 170, 23, 0.35); }
+  }
+  #banner {
+    position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%);
+    min-width: 320px; padding: 18px 34px; border-radius: 14px;
+    text-align: center; pointer-events: none; user-select: none;
+    background: rgba(12, 14, 20, 0.84); border: 1px solid var(--line);
+    backdrop-filter: blur(6px);
+    animation: banner-in 0.25s ease-out;
+  }
+  #banner[hidden] { display: none; }
+  #banner-title { font-size: 34px; font-weight: 700; letter-spacing: 2px; }
+  #banner.win #banner-title { color: var(--brand); }
+  #banner.lose #banner-title { color: #ff6b5a; }
+  #banner-reason { margin-top: 6px; font-size: 14px; color: var(--text); }
+  #banner-reward { margin-top: 4px; font-size: 14px; color: var(--warn); }
+  @keyframes banner-in {
+    from { opacity: 0; transform: translate(-50%, -50%) scale(0.94); }
+    to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  }
+  .overlay {
+    position: fixed; inset: 0; z-index: 30;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(6, 8, 13, 0.78);
+    backdrop-filter: blur(5px);
+    user-select: none;
+  }
+  .overlay[hidden] { display: none; }
+  #menu { cursor: pointer; }
+  .overlay .card {
+    width: min(660px, 92vw); max-height: 94vh; overflow: auto;
+    padding: 30px 34px; text-align: center;
+    background: #14161f; border: 1px solid var(--line); border-radius: 16px;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+  }
+  .overlay .eyebrow { color: var(--muted); font-size: 12px; letter-spacing: 3px; }
+  .overlay h1 { margin: 8px 0 6px; font-size: 44px; letter-spacing: 4px; color: var(--brand); }
+  .overlay h1.win { color: var(--brand); }
+  .overlay h1.lose { color: #ff6b5a; }
+  .overlay .sub { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
+  kbd {
+    display: inline-block; padding: 2px 7px; margin: 0 1px;
+    font: inherit; font-size: 11px; color: var(--text);
+    background: #232735; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px;
+  }
+  .menu-options { display: flex; justify-content: center; gap: 28px; margin: 16px 0 18px; font-size: 14px; }
+  .menu-options b { color: #ffc65c; margin-left: 6px; }
+  .menu-keys {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px;
+    padding: 12px 14px; text-align: left; font-size: 12px; color: #b2b8c9;
+    background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); border-radius: 10px;
+  }
+  .start-line {
+    margin-top: 20px; font-size: 15px; font-weight: 600; color: var(--brand);
+    animation: blink 1.4s ease-in-out infinite;
+  }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+  .audio-line { margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .score-line { margin: 4px 0 18px; font-size: 22px; font-weight: 700; letter-spacing: 1px; }
+  .score-line .atk { color: #ffc65c; }
+  .score-line .def { color: #78c7ff; }
+  .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .stat-grid > div {
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 12px 8px; background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--line); border-radius: 10px;
+  }
+  .stat-grid span { font-size: 11px; color: var(--muted); letter-spacing: 1px; }
+  .stat-grid b { font-size: 22px; color: var(--text); }
+  #restart-btn {
+    margin-top: 20px; padding: 12px 36px; cursor: pointer;
+    font: inherit; font-size: 15px; font-weight: 700; letter-spacing: 1px;
+    color: #082c1c; background: var(--brand); border: none; border-radius: 8px;
+  }
+  #restart-btn:hover, #restart-btn:focus-visible { filter: brightness(1.1); }
+  .overlay .tip { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+  body.menu-open .panel, body.menu-open #killfeed, body.menu-open #c4-alert, body.menu-open #banner {
+    display: none !important;
+  }
+  @media (max-width: 1080px) {
+    #hud { min-width: 190px; }
+    #help { font-size: 11px; padding: 8px; }
+    #ttk { max-width: 220px; }
+    .menu-keys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
 </style>
 </head>
-<body>
+<body class="menu-open">
 <canvas id="game"></canvas>
 
+<div id="match" class="panel">
+  <div id="scores"><strong id="attack"></strong><b id="clock"></b><strong id="defense"></strong></div>
+  <div id="phase"></div>
+</div>
+<div id="objective" class="panel">
+  <div id="bomb"></div>
+  <div id="hint"></div>
+  <progress id="progress" hidden></progress>
+</div>
+
 <div id="hud" class="panel">
-  <div class="big" id="hud-weapon">手枪</div>
+  <div class="big" id="hud-weapon"></div>
+  <div class="row"><span class="k" id="side"></span><b id="money"></b></div>
+  <div class="row"><span class="k">生命</span><b id="hp"></b><span id="enemies"></span></div>
+  <div class="row"><span class="k">护甲</span><span id="armor"></span></div>
+  <div class="sep"></div>
   <div class="row"><span class="k">状态</span><span class="v" id="hud-state">IDLE</span></div>
   <div class="row"><span class="k">速度</span><span class="v" id="hud-speed">0.00 m/s</span></div>
   <div class="row"><span class="k">精度挡位</span><span class="v" id="hud-level">10</span></div>
@@ -84,19 +263,84 @@
   <div class="row"><span class="k">射速</span><span class="v" id="hud-rpm">300 RPM</span></div>
   <div class="sep"></div>
   <div class="row"><span class="k">FPS</span><span class="v" id="hud-fps">60</span></div>
+  <div class="row"><span class="k">音效</span><span class="v" id="hud-audio">70%</span></div>
 </div>
 
 <div id="ttk" class="panel">
-  上次击杀<br><b id="ttk-value">--</b>
+  本局武器统计<br><b id="ttk-value">--</b>
 </div>
 
 <div id="help" class="panel">
-  <b>WASD</b> 移动（默认奔跑） · <b>Shift</b> 静步 · <b>C</b> 蹲行<br>
-  <b>左键</b> 开火 · <b>R</b> 换弹 · <b>1-5</b> 切换武器<br>
-  原型用 C 代替 Ctrl：浏览器会拦截 Ctrl+W
+  <b>WASD</b> 移动 · <b>Shift</b> 静步 · <b>C</b> 蹲行<br>
+  <b>左键</b> 开火 · <b>R</b> 换弹 · <b>1-5</b> 切已购枪<br>
+  <b>B</b> 商店 / 开战 · 按住 <b>E</b> 安放 / 拆除<br>
+  <b>M</b> 静音 · <b>[ ]</b> 音量 · <b>F</b> 选边 · <b>G</b> 难度
 </div>
 
+<div id="killfeed" hidden aria-live="polite"></div>
+
+<div id="c4-alert" hidden><i></i><span id="c4-alert-text"></span></div>
+
+<div id="banner" hidden>
+  <div id="banner-title"></div>
+  <div id="banner-reason"></div>
+  <div id="banner-reward"></div>
+</div>
+
+<section id="shop" class="panel" hidden aria-label="装备商店">
+  <header><strong>装备商店 · <span id="buy-clock"></span></strong><b id="balance"></b></header>
+  <p>武器　可携带手枪和一把主武器，替换不退款</p>
+  <div id="guns"></div>
+  <p>护甲　选择一件，可加购升级</p>
+  <div id="vests"></div>
+  <p id="purchase-info"></p>
+  <button type="button" id="ready">B　关闭商店并开战</button>
+</section>
+
+<section id="menu" class="overlay" aria-label="开始菜单">
+  <div class="card">
+    <div class="eyebrow">2D 俯视爆破射击原型</div>
+    <h1>BOMB DEFUSE</h1>
+    <p class="sub">单人对战 2 名 AI · 双包点 C4 爆破 · BO8 先到 5 分获胜</p>
+    <div class="menu-options">
+      <div><kbd>F</kbd> 阵营<b id="menu-side">进攻方</b></div>
+      <div><kbd>G</kbd> 难度<b id="menu-diff">普通</b></div>
+    </div>
+    <div class="menu-keys">
+      <span><kbd>W A S D</kbd> 移动（默认奔跑）</span>
+      <span><kbd>Shift</kbd> 静步</span>
+      <span><kbd>C</kbd> 蹲行</span>
+      <span><kbd>左键</kbd> 开火</span>
+      <span><kbd>R</kbd> 换弹</span>
+      <span><kbd>1-5</kbd> 切换已购枪械</span>
+      <span><kbd>E</kbd> 按住安放 / 拆除 C4</span>
+      <span><kbd>B</kbd> 购买阶段商店 / 开战</span>
+      <span><kbd>M</kbd> 静音</span>
+      <span><kbd>[</kbd><kbd>]</kbd> 调节音量</span>
+    </div>
+    <div class="start-line">点击任意处 或 按 <kbd>Enter</kbd> / <kbd>空格</kbd> 开始</div>
+    <div class="audio-line">音效 <span id="menu-audio-state">70%</span> · 首次操作后启用声音</div>
+  </div>
+</section>
+
+<section id="result-screen" class="overlay" hidden aria-label="结算界面">
+  <div class="card">
+    <div class="eyebrow">比赛结束 · BO8</div>
+    <h1 id="rs-title">胜利</h1>
+    <p class="sub" id="rs-subtitle"></p>
+    <div class="score-line" id="rs-score"></div>
+    <div class="stat-grid">
+      <div><span>击杀数</span><b id="rs-kills">0</b></div>
+      <div><span>命中率</span><b id="rs-acc">—</b></div>
+      <div><span>回合数</span><b id="rs-rounds">0</b></div>
+    </div>
+    <button type="button" id="restart-btn">重新开始</button>
+    <p class="tip">或按 Enter / 空格 重新开始</p>
+  </div>
+</section>
+
 <script src="config.js"></script>
+<script src="audio.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

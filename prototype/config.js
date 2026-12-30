@@ -1,12 +1,67 @@
-// 原型只加载 weapons / movement / accuracy 三组，数值与 bomb_defuse_config.json 保持一致。
+// file:// 下直接加载，使用的配置子集与 bomb_defuse_config.json 保持一致。
 window.GAME_CONFIG = {
+  match: {
+    playersPerTeam: 3, format: "BO8", roundsToWin: 5, sideSwitchAfterRound: 4,
+    overtime: { rounds: 1, startMoney: 10000, side: "random", loadout: "long-gun" }
+  },
+  round: {
+    buyTimeSec: 15, combatTimeSec: 90, c4TimerSec: 40,
+    plantTimeSec: 3, defuseTimeSec: 7, endTimeSec: 5
+  },
+  map: {
+    sizeMeters: [45, 35], bombSites: 2, siteCenterDistanceM: 12,
+    siteRadiusM: 3.5, defuseRadiusM: 1.5, connectorWidthM: 3.5,
+    siteA: "open", siteB: "cover-heavy", oneBombAtATime: true
+  },
+  economy: {
+    startMoney: 800, maxMoney: 10000,
+    winElimination: 3000, winBombExplode: 3500, winDefuse: 3500,
+    lossBase: 1900, lossStreakStep: 500, lossCap: 3400,
+    plantReward: 300, defuseReward: 300
+  },
+  armor: [
+    { id: "half", name: "半甲", price: 650, armorValue: 50, absorptionRatio: 0.5 },
+    { id: "full", name: "全甲", price: 1000, armorValue: 100, absorptionRatio: 0.6 }
+  ],
+  ai: {
+    enemyCount: 2,
+    radiusM: 0.55,
+    defaultDifficulty: "normal",
+    weapon: "pistol",
+    armor: "half",
+    sightRangeM: 10.5,
+    turnDegPerSec: 360,
+    moveSpeedMps: 3.6,
+    headRadiusRatio: 0.22,
+    headshotMultiplier: 1.5,
+    difficulty: {
+      easy: {
+        name: "简单",
+        reactionMs: 950,
+        aimErrorDeg: 10,
+        fireRateRatio: 0.35
+      },
+      normal: {
+        name: "普通",
+        reactionMs: 650,
+        aimErrorDeg: 7,
+        fireRateRatio: 0.5
+      },
+      hard: {
+        name: "困难",
+        reactionMs: 400,
+        aimErrorDeg: 4.5,
+        fireRateRatio: 0.75
+      }
+    }
+  },
   movement: {
     speedPerLevelMps: 0.6,
     jumpEnabled: false,
     crouchOverridesWalk: true,
     modes: {
       idle:    { key: "none",    speedLevel: 0,  speedMps: 0,   footstepRadiusM: 0 },
-      sprint:  { key: "default", speedLevel: 10, speedMps: 6.0, footstepRadiusM: 18 },
+      sprint:  { key: "default", speedLevel: 10, speedMps: 6.0, footstepRadiusM: 18, silent: false },
       walk:    { key: "Shift",   speedLevel: 4,  speedMps: 2.4, footstepRadiusM: 0, silent: true },
       crouch:  { key: "Ctrl",    speedLevel: 2,  speedMps: 1.2, footstepRadiusM: 0, silent: true,
                  recoilMultiplier: 0.7, hitboxScale: 0.7 }

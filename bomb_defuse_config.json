@@ -26,6 +26,38 @@
     "defuseTimeSec": 7,
     "endTimeSec": 5
   },
+  "ai": {
+    "enemyCount": 2,
+    "radiusM": 0.55,
+    "defaultDifficulty": "normal",
+    "weapon": "pistol",
+    "armor": "half",
+    "sightRangeM": 10.5,
+    "turnDegPerSec": 360,
+    "moveSpeedMps": 3.6,
+    "headRadiusRatio": 0.22,
+    "headshotMultiplier": 1.5,
+    "difficulty": {
+      "easy": {
+        "name": "简单",
+        "reactionMs": 950,
+        "aimErrorDeg": 10,
+        "fireRateRatio": 0.35
+      },
+      "normal": {
+        "name": "普通",
+        "reactionMs": 650,
+        "aimErrorDeg": 7,
+        "fireRateRatio": 0.5
+      },
+      "hard": {
+        "name": "困难",
+        "reactionMs": 400,
+        "aimErrorDeg": 4.5,
+        "fireRateRatio": 0.75
+      }
+    }
+  },
   "movement": {
     "speedPerLevelMps": 0.6,
     "jumpEnabled": false,
@@ -282,6 +314,7 @@
     "bombSites": 2,
     "siteCenterDistanceM": 12,
     "siteRadiusM": 3.5,
+    "defuseRadiusM": 1.5,
     "connectorWidthM": 3.5,
     "siteA": "open",
     "siteB": "cover-heavy",
