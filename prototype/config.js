@@ -84,14 +84,18 @@ window.GAME_CONFIG = {
     recoveryLevelsPerSec: 10,
     shotgun: {
       pellets: 8,
-      spreadDeg: 10,
+      spreadDeg: 9.5,
       ignoresAccuracyLevels: true,
       stateMultiplier: { idle: 1.0, crouch: 0.8, walk: 1.4, sprint: 2.2 }
     }
   },
 
+  melee: {
+    name: "空拳", damage: 40, rangeM: 1.65, halfAngleDeg: 45,
+    cooldownMs: 450, killReward: 300
+  },
   weapons: [
-    { id: "pistol",          class: "semi",    name: "手枪",     price: 700,  damage: 32, rpm: 300, mag: 12, reserve: 36, reloadSec: 2.0, killReward: 300,
+    { id: "pistol",          class: "semi",    name: "手枪",     price: 0,    damage: 32, rpm: 300, mag: 12, reserve: 36, reloadSec: 2.0, killReward: 300,
       distanceFalloff: { fullM: 8, minM: 20, minRatio: 0.6 } },
     { id: "precision_rifle", class: "semi",    name: "精准步枪", price: 2700, damage: 52, rpm: 240, mag: 10, reserve: 30, reloadSec: 2.6, killReward: 300,
       distanceFalloff: { fullM: 20, minM: 40, minRatio: 0.6 } },
@@ -99,7 +103,7 @@ window.GAME_CONFIG = {
       distanceFalloff: { fullM: 5, minM: 15, minRatio: 0.5 } },
     { id: "rifle",           class: "auto",    name: "步枪",     price: 2900, damage: 26, rpm: 600, mag: 30, reserve: 90, reloadSec: 2.4, killReward: 300,
       distanceFalloff: { fullM: 15, minM: 30, minRatio: 0.7 } },
-    { id: "shotgun",         class: "shotgun", name: "散弹枪",   price: 1100, damagePerPellet: 14, pellets: 8, rpm: 70, mag: 6, reserve: 18, reloadSec: 3.0, reloadPerShellSec: 0.5, killReward: 600,
+    { id: "shotgun",         class: "shotgun", name: "散弹枪",   price: 1100, damagePerPellet: 14.5, pellets: 8, rpm: 70, mag: 6, reserve: 18, reloadSec: 3.0, reloadPerShellSec: 0.5, killReward: 600,
       distanceFalloff: { fullM: 4, minM: 10, minRatio: 0.0 } }
   ]
 };

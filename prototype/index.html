@@ -260,7 +260,7 @@
   <div class="row"><span class="k">散布</span><span class="v" id="hud-spread">±0.10°</span></div>
   <div class="sep"></div>
   <div class="row"><span class="k">弹药</span><span class="v" id="hud-ammo">12 / 36</span></div>
-  <div class="row"><span class="k">射速</span><span class="v" id="hud-rpm">300 RPM</span></div>
+  <div class="row"><span class="k">攻击速度</span><span class="v" id="hud-rpm">300 RPM</span></div>
   <div class="sep"></div>
   <div class="row"><span class="k">FPS</span><span class="v" id="hud-fps">60</span></div>
   <div class="row"><span class="k">音效</span><span class="v" id="hud-audio">70%</span></div>
@@ -272,7 +272,7 @@
 
 <div id="help" class="panel">
   <b>WASD</b> 移动 · <b>Shift</b> 静步 · <b>C</b> 蹲行<br>
-  <b>左键</b> 开火 · <b>R</b> 换弹 · <b>1-5</b> 切已购枪<br>
+  <b>左键</b> 开火 / 出拳 · <b>R</b> 换弹 · <b>1-5</b> 切枪 · <b>0</b> 空手<br>
   <b>B</b> 商店 / 开战 · 按住 <b>E</b> 安放 / 拆除<br>
   <b>M</b> 静音 · <b>[ ]</b> 音量 · <b>F</b> 选边 · <b>G</b> 难度
 </div>
@@ -291,7 +291,7 @@
   <header><strong>装备商店 · <span id="buy-clock"></span></strong><b id="balance"></b></header>
   <p>武器　可携带手枪和一把主武器，替换不退款</p>
   <div id="guns"></div>
-  <p>护甲　选择一件，可加购升级</p>
+  <p>护甲　耐久不足可按原价补满或升级</p>
   <div id="vests"></div>
   <p id="purchase-info"></p>
   <button type="button" id="ready">B　关闭商店并开战</button>
@@ -310,9 +310,9 @@
       <span><kbd>W A S D</kbd> 移动（默认奔跑）</span>
       <span><kbd>Shift</kbd> 静步</span>
       <span><kbd>C</kbd> 蹲行</span>
-      <span><kbd>左键</kbd> 开火</span>
+      <span><kbd>左键</kbd> 开火 / 出拳</span>
       <span><kbd>R</kbd> 换弹</span>
-      <span><kbd>1-5</kbd> 切换已购枪械</span>
+      <span><kbd>1-5</kbd> 切枪　<kbd>0</kbd> 空手</span>
       <span><kbd>E</kbd> 按住安放 / 拆除 C4</span>
       <span><kbd>B</kbd> 购买阶段商店 / 开战</span>
       <span><kbd>M</kbd> 静音</span>

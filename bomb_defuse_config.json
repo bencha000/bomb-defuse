@@ -130,7 +130,7 @@
     "recoveryLevelsPerSec": 10,
     "shotgun": {
       "pellets": 8,
-      "spreadDeg": 10,
+      "spreadDeg": 9.5,
       "ignoresAccuracyLevels": true,
       "stateMultiplier": {
         "idle": 1.0,
@@ -140,12 +140,20 @@
       }
     }
   },
+  "melee": {
+    "name": "空拳",
+    "damage": 40,
+    "rangeM": 1.65,
+    "halfAngleDeg": 45,
+    "cooldownMs": 450,
+    "killReward": 300
+  },
   "weapons": [
     {
       "id": "pistol",
       "class": "semi",
       "name": "手枪",
-      "price": 700,
+      "price": 0,
       "damage": 32,
       "rpm": 300,
       "mag": 12,
@@ -198,7 +206,7 @@
       "class": "shotgun",
       "name": "散弹枪",
       "price": 1100,
-      "damagePerPellet": 14,
+      "damagePerPellet": 14.5,
       "pellets": 8,
       "rpm": 70,
       "mag": 6,

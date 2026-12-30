@@ -183,6 +183,10 @@
     gunshot({ weapon }) {
       gunshot(weapon, 1);
     },
+    punch({ hit }) {
+      noise({ type: 'bandpass', freq: 1250, sweepTo: 260, dur: 0.14, attack: 0.025, gain: 0.32 });
+      if (hit) tone({ type: 'triangle', freq: 150, freqTo: 42, dur: 0.12, gain: 0.48, delay: 0.03 });
+    },
     enemyShot({ weapon, distance = 10 }) {
       const atten = Math.min(0.6, Math.max(0.08, 0.75 * (1 - distance / 26)));
       gunshot(weapon, atten, true);
